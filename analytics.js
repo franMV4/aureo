@@ -139,24 +139,6 @@ export function fedPath(effr, meetings, zq, now = new Date()) {
   return out;
 }
 
-// Word-level diff (LCS). Returns [{op:'=', w}, {op:'-', w}, {op:'+', w}]
-export function wordDiff(a, b) {
-  const A = a.split(/\s+/).filter(Boolean), B = b.split(/\s+/).filter(Boolean);
-  const n = A.length, m = B.length;
-  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const out = [];
-  let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (A[i] === B[j]) { out.push({ op: '=', w: A[i] }); i++; j++; }
-    else if (L[i + 1][j] >= L[i][j + 1]) out.push({ op: '-', w: A[i++] });
-    else out.push({ op: '+', w: B[j++] });
-  }
-  while (i < n) out.push({ op: '-', w: A[i++] });
-  while (j < m) out.push({ op: '+', w: B[j++] });
-  return out;
-}
-
 // Release dates from a FRED release-calendar page (past dates only).
 export function releaseDates(html, now = new Date()) {
   const txt = html.replace(/<[^>]+>/g, ' ');
@@ -186,21 +168,6 @@ export function regime(x) {
   ];
   const score = parts.reduce((s, p) => s + p.vote, 0);
   return { score, label: score >= 2 ? 'RISK-ON' : score <= -2 ? 'RISK-OFF' : 'NEUTRO', parts };
-}
-
-// Gold bias (M1): seven components voting -1/0/+1 for gold.
-export function bias(x) {
-  const c = [
-    { k: 'Dólar', vote: x.dxy5 == null ? 0 : vote(x.dxy5 < -0.25, x.dxy5 > 0.25), why: x.dxy5 == null ? 'sin dato' : `DXY ${x.dxy5 >= 0 ? '+' : ''}${x.dxy5.toFixed(2)} % en 5 sesiones` },
-    { k: 'Tipos reales', vote: x.ry5 == null ? 0 : vote(x.ry5 <= -0.05, x.ry5 >= 0.05), why: x.ry5 == null ? 'sin dato' : `tipo real 10 años ${x.ry5 >= 0 ? '+' : ''}${Math.round(x.ry5 * 100)} pb en 5 sesiones` },
-    { k: 'Tendencia', vote: x.price == null ? 0 : vote(x.price > x.sma20 && x.price > x.sma50, x.price < x.sma20 && x.price < x.sma50), why: x.price > x.sma20 && x.price > x.sma50 ? 'precio sobre medias de 20 y 50' : x.price < x.sma20 && x.price < x.sma50 ? 'precio bajo medias de 20 y 50' : 'precio entre medias' },
-    { k: 'Régimen', vote: x.regime == null ? 0 : vote(x.regime === 'RISK-OFF', x.regime === 'RISK-ON' && x.ry5 > 0), why: x.regime === 'RISK-OFF' ? 'risk-off: demanda de refugio' : x.regime === 'RISK-ON' && x.ry5 > 0 ? 'risk-on con tipos reales subiendo' : 'régimen sin efecto claro' },
-    { k: 'Flujos ETF', vote: x.etf5 == null ? 0 : vote(x.etf5 > 1, x.etf5 < -1), why: x.etf5 == null ? 'sin dato' : `GLD ${x.etf5 >= 0 ? '+' : ''}${x.etf5.toFixed(1)} t en 5 sesiones` },
-    { k: 'Posicionamiento', vote: x.cot == null ? 0 : vote(x.cot < 20, x.cot > 80), why: x.cot == null ? 'sin dato' : `COT Index 3 años ${Math.round(x.cot)}${x.cot > 80 ? ': saturado' : x.cot < 20 ? ': poco cargado' : ''}` },
-    { k: 'Sorpresa macro', vote: x.surprise == null ? 0 : vote(x.surprise < -0.3, x.surprise > 0.3), why: x.surprise == null ? 'aún sin datos suficientes' : `índice de sorpresas EE. UU. ${x.surprise >= 0 ? '+' : ''}${x.surprise.toFixed(2)}` },
-  ];
-  const score = c.reduce((s, p) => s + p.vote, 0);
-  return { score, label: score >= 3 ? 'COMPRADOR' : score <= -3 ? 'VENDEDOR' : 'NEUTRO', components: c };
 }
 
 // "2026-10-14" + "08:30" in America/New_York -> epoch seconds (DST-correct via Intl).

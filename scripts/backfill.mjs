@@ -5,7 +5,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { YAHOO, FRED, RELEASES, FOMC } from '../config.js';
-import { yahooDaily, yahooBars, fred, gldHoldings, cotHistory, COT_MARKETS, fredReleaseDates, fomcStatements } from '../sources.js';
+import { yahooDaily, yahooBars, fred, gldHoldings, cotHistory, COT_MARKETS, fredReleaseDates } from '../sources.js';
 import { zonedToUtc, eventMoves, seasonalityHourly } from '../analytics.js';
 
 const remote = process.argv.includes('--remote');
@@ -67,10 +67,6 @@ if (bars?.length) {
   sql.push(`INSERT OR REPLACE INTO kv (k, v, t) VALUES ('season:hourly', ${q(JSON.stringify(seasonalityHourly(bars)))}, ${Date.now()});`);
   log('events', events.length, 'bars', bars.length);
 }
-
-// 6. Last two FOMC statements
-const st = await safe('fomc', () => fomcStatements(2));
-if (st?.length) weight.push(1), sql.push(`INSERT OR REPLACE INTO kv (k, v, t) VALUES ('stmt:fomc', ${q(JSON.stringify(st))}, ${Date.now()});`);
 
 mkdirSync('.wrangler', { recursive: true });
 const chunks = [[]];

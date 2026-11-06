@@ -827,7 +827,7 @@ async function pageMarkets(view) {
     ${panel('mk-corr', 'Correlaciones', 'rendimientos diarios', 'c6')}</div>`;
   $('#mk-s').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#mk-q').value.trim().toUpperCase(); if (q) go('/a/' + encodeURIComponent(q)); });
   let data;
-  try { ({ data } = await mod('markets')); $('#mk-read').textContent = (await mod('markets')).reading; } catch (e) { return fail('mk-heat', e); }
+  try { const m = await mod('markets'); data = m.data; $('#mk-read').textContent = m.reading; } catch (e) { return fail('mk-heat', e); }
   const draw = () => {
     const rows = data.list.filter((x) => !x.error && (grp === 'all' ? x.g !== 'sector' : x.g === grp));
     const cols = [['d1', '1 día'], ['w1', '1 sem.'], ['m1', '1 mes'], ['m3', '3 meses'], ['ytd', 'Año'], ['y1', '12 meses']];

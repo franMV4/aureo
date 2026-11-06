@@ -6,7 +6,6 @@ import * as A from './analytics.js';
 import { tradeR } from './levels.js';
 import { session } from './pages.js';
 
-const madrid = (t = Date.now()) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Madrid', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' }).formatToParts(t).map((p) => [p.type, p.value]));
 const fmt = (v, d = 1) => (v == null || !isFinite(v) ? null : String(Math.round(v * 10 ** d) / 10 ** d));
 
 async function pool(items, n, fn) {
@@ -54,7 +53,7 @@ export const JOBS = {
       // self-healing: a new symbol loads its history, a gap of more than a few days refills a month
       const last = await st.lastObs(env.DB, `y:${y.s}`);
       const range = !last ? (y.long ? '2006-01-01' : '5y') : last.d >= st.daysAgo(5) ? '5d' : '1mo';
-      try { await st.upsertObs(env.DB, `y:${y.s}`, await src.yahooDaily(y.s, range)); } catch (e) { await st.health(env.DB, `yahoo ${y.s}`, e.message); }
+      try { await st.upsertObs(env.DB, `y:${y.s}`, await src.yahooDaily(y.s, range)); await st.recovered(env.DB, `yahoo ${y.s}`); } catch (e) { await st.health(env.DB, `yahoo ${y.s}`, e.message); }
     });
   },
   async bars(env) {
@@ -69,11 +68,15 @@ export const JOBS = {
         await st.upsertObs(env.DB, `f:${id}`, rows);
         const rel = RELEASES.find((r) => r.fred === id);
         if (rel && prev && rows.at(-1)?.d > prev.d) await onRelease(env.DB, rel, await st.series(env.DB, `f:${id}`, '2010-01-01'));
+        await st.recovered(env.DB, `fred ${id}`);
       } catch (e) { await st.health(env.DB, `fred ${id}`, e.message); }
     });
   },
   async calendar(env) {
-    const ev = await (await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { headers: src.UA })).json();
+    const r = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { headers: src.UA });
+    // Forex Factory rate-limits Cloudflare's shared IPs with an HTML page; the next hourly run retries
+    if (!r.ok || !r.headers.get('content-type')?.includes('json')) throw new Error(`Forex Factory ${r.status}: límite por IP compartida, se reintenta en la próxima hora`);
+    const ev = await r.json();
     const stmt = env.DB.prepare(`INSERT INTO events (id, t, country, title, impact, kind, forecast, previous) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET t = excluded.t, impact = excluded.impact, forecast = excluded.forecast, previous = excluded.previous`);
     await env.DB.batch(ev.map((e) => {
@@ -95,15 +98,6 @@ export const JOBS = {
   },
   async cot(env) {
     for (const m of src.COT_MARKETS) await st.upsertCot(env.DB, m.id, await src.cotHistory(m, 3));
-  },
-  async statements(env) {
-    const f = await src.fomcStatements(2);
-    if (f.length) await st.kvSet(env.DB, 'stmt:fomc', f);
-    const e = await src.ecbDecision();
-    if (e?.text) {
-      const prev = (await st.kvGet(env.DB, 'stmt:ecb'))?.v ?? [];
-      if (prev[0]?.url !== e.url) await st.kvSet(env.DB, 'stmt:ecb', [e, ...prev].slice(0, 2));
-    }
   },
   async journal(env) {
     const open = (await env.DB.prepare('SELECT id, d, created, bias, levels FROM journal WHERE hit IS NULL AND d < ?').bind(st.iso()).all()).results;
@@ -128,22 +122,8 @@ export const JOBS = {
   },
 };
 
-// Jobs that need the analysis modules (reports, alerts) are passed `mod(id)` by the worker.
+// Jobs that need the analysis modules (alerts) are passed `mod(id)` by the worker.
 export const DERIVED = {
-  async reports(env, mod) {
-    const m = madrid(), today = `${m.year}-${m.month}-${m.day}`, hm = +m.hour * 60 + +m.minute;
-    const due = [];
-    if (hm >= 450 && !['Sat', 'Sun'].includes(m.weekday)) due.push(['diario', today]);
-    if (m.weekday === 'Sat' && hm >= 600) due.push(['semanal', today]);
-    if (m.day === '01' && hm >= 450) due.push(['mensual', today]);
-    for (const [kind, d] of due) {
-      if (await env.DB.prepare('SELECT 1 FROM reports WHERE kind = ? AND d = ?').bind(kind, d).first()) continue;
-      const ids = kind === 'diario' ? ['m1', 'm2', 'm3', 'm10', 'm4', 'm7', 'm12'] : kind === 'semanal' ? ['m1', 'm11', 'm5', 'm2', 'm4', 'm7', 'm8', 'm9', 'm10', 'm14'] : ['m6', 'm4', 'm5', 'm13', 'm11', 'm2', 'm8', 'm9', 'm14'];
-      const sections = [];
-      for (const id of ids) { try { const r = await mod(id); sections.push({ id, reading: r.reading }); } catch (e) { sections.push({ id, reading: `Sin datos (${e.message}).` }); } }
-      await env.DB.prepare('INSERT OR REPLACE INTO reports (kind, d, body) VALUES (?, ?, ?)').bind(kind, d, JSON.stringify({ generated: Date.now(), sections })).run();
-    }
-  },
   async alerts(env, mod) {
     const db = env.DB, now = Date.now();
     // 1. high-impact USD event within 15 minutes
@@ -171,10 +151,10 @@ export const DERIVED = {
 // minutes between runs; cot only matters around the Friday release
 export const QUOTES_PER_RUN = 18;
 // outbound requests each job makes (worst case); the dispatcher keeps every run under the plan's limit
-export const COST = { quotes: QUOTES_PER_RUN, bars: 1, moves: 0, alerts: 2, reports: 15, calendar: 1, fred: 24, cot: 10, gld: 1, statements: 5, journal: 0 };
+export const COST = { quotes: QUOTES_PER_RUN, bars: 1, moves: 0, alerts: 2, calendar: 1, fred: 24, cot: 10, gld: 1, journal: 1 };
 export const BUDGET = 45; // free Workers plan: 50 subrequests per invocation
 
-export const SCHEDULE = { quotes: 15, bars: 15, moves: 15, alerts: 15, reports: 15, calendar: 60, fred: 60, cot: 60, gld: 360, statements: 360, journal: 360 };
+export const SCHEDULE = { quotes: 15, bars: 15, moves: 15, alerts: 15, calendar: 60, fred: 60, cot: 60, gld: 360, journal: 360 };
 export const isDue = (name, lastRun, now = Date.now()) => {
   if (name === 'cot' && ![5, 6, 1].includes(new Date(now).getUTCDay())) return false;
   return !lastRun || now - lastRun >= SCHEDULE[name] * 6e4 - 30e3;

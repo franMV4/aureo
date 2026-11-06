@@ -40,3 +40,6 @@ export async function health(db, source, err) {
   if (err) await db.prepare('INSERT INTO source_health (source, err_at, err, fails) VALUES (?1, ?2, ?3, 1) ON CONFLICT(source) DO UPDATE SET err_at = ?2, err = ?3, fails = fails + 1').bind(source, Date.now(), String(err).slice(0, 300)).run();
   else await db.prepare('INSERT INTO source_health (source, ok_at, fails) VALUES (?1, ?2, 0) ON CONFLICT(source) DO UPDATE SET ok_at = ?2, fails = 0').bind(source, Date.now()).run();
 }
+
+// A per-symbol source that failed before and works again: clear it. Writes nothing for sources that never failed.
+export const recovered = (db, source) => db.prepare('UPDATE source_health SET ok_at = ?1, fails = 0 WHERE source = ?2 AND fails > 0').bind(Date.now(), source).run();

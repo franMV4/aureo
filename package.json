@@ -8,7 +8,6 @@
     "test": "node --test",
     "backfill": "node scripts/backfill.mjs",
     "sync": "node scripts/sync.mjs",
-    "backtest": "node scripts/backtest.mjs",
     "factors": "node scripts/factors-backtest.mjs"
   },
   "devDependencies": {

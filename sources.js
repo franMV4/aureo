@@ -129,30 +129,3 @@ export async function gldHoldings() {
   }
   return rows;
 }
-
-// --- Central bank statements -----------------------------------------------------------
-const stripTags = (s) => s.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/&#160;|&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
-
-export async function fomcStatements(limit = 2) {
-  const xml = await get('https://www.federalreserve.gov/feeds/press_monetary.xml', 'text');
-  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, x]) => ({ title: x.match(/<title>([^<]*)/)?.[1] ?? '', link: x.match(/<link>(?:<!\[CDATA\[)?\s*([^<\]\s]+)/)?.[1] ?? '' }))
-    .filter((i) => /issues FOMC statement/i.test(i.title)).slice(0, limit);
-  return Promise.all(items.map(async (i) => {
-    const html = await get(i.link, 'text');
-    const art = html.slice(html.indexOf('id="article"'));
-    const paras = [...art.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map(([, p]) => stripTags(p)).filter((p) => p && !/^(January|February|March|April|May|June|July|August|September|October|November|December) \d|^For release/.test(p));
-    const end = paras.findIndex((p) => /^For media inquiries|^Implementation Note/i.test(p));
-    return { date: i.link.match(/(\d{8})/)?.[1]?.replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'), url: i.link, text: paras.slice(0, end < 0 ? undefined : end).join('\n\n') };
-  }));
-}
-
-export async function ecbDecision() {
-  const xml = await get('https://www.ecb.europa.eu/rss/press.html', 'text');
-  const it = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, x]) => ({ title: x.match(/<title>([^<]*)/)?.[1]?.trim() ?? '', link: x.match(/<link>(?:<!\[CDATA\[)?\s*([^<\]\s]+)/)?.[1] ?? '' }))
-    .find((i) => /^Monetary policy decisions/i.test(i.title));
-  if (!it) return null;
-  const html = await get(it.link, 'text');
-  const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  const paras = [...main.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map(([, p]) => stripTags(p)).filter((p) => p.length > 40);
-  return { date: it.link.match(/mp(\d{6})/)?.[1]?.replace(/(\d{2})(\d{2})(\d{2})/, '20$1-$2-$3') ?? null, url: it.link, text: paras.join('\n\n') };
-}

@@ -1,5 +1,5 @@
 // Lingote worker (engine from MarketDesk): serves public/ (via [assets]) and proxies market data with an edge cache.
-import { summarizeCot, summarizeChart, parseRss, scoreNews, dedupe, eventWords } from './lib.js';
+import { summarizeCot, parseRss, scoreNews, dedupe, eventWords } from './lib.js';
 import { MODULES as BASE, TTL as BASE_TTL } from './modules.js';
 import { PAGES, PAGES_TTL, asset, candles } from './pages.js';
 
@@ -8,16 +8,6 @@ import { JOBS, DERIVED, isDue, alert, COST, BUDGET, SCHEDULE } from './jobs.js';
 import { kvGet, kvSet, health, iso } from './store.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0' };
-
-const INDICES = [
-  ['^GSPC', 'S&P 500', 'US'], ['^NDX', 'Nasdaq 100', 'US'], ['^DJI', 'Dow Jones', 'US'], ['^RUT', 'Russell 2000', 'US'],
-  ['^GDAXI', 'DAX', 'EU'], ['^STOXX50E', 'Euro Stoxx 50', 'EU'], ['^IBEX', 'IBEX 35', 'EU'], ['^FTSE', 'FTSE 100', 'EU'],
-  ['^N225', 'Nikkei 225', 'AS'], ['^HSI', 'Hang Seng', 'AS'],
-];
-const MACRO = [
-  ['GC=F', 'Oro fut.'], ['SI=F', 'Plata'], ['DX-Y.NYB', 'DXY'], ['^TNX', 'US 10Y'],
-  ['^VIX', 'VIX'], ['CL=F', 'WTI'], ['EURUSD=X', 'EUR/USD'], ['BTC-USD', 'Bitcoin'],
-];
 
 const FEEDS = [
   ['FXStreet', 'https://www.fxstreet.com/rss/news'],
@@ -50,31 +40,6 @@ const yahoo = (sym, range, interval) =>
   getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}`)
     .then((j) => j.chart.result[0]);
 
-// One failing symbol must not blank the whole board.
-async function quotes(list) {
-  return Promise.all(list.map(async ([sym, label, region]) => {
-    try { return { ...summarizeChart(await yahoo(sym, '1y', '1d')), label, region }; }
-    catch (e) { return { symbol: sym, label, region, error: e.message }; }
-  }));
-}
-
-async function gold() {
-  const [spot, fut] = await Promise.allSettled([
-    getJson('https://api.gold-api.com/price/XAU'),
-    yahoo('GC=F', '1d', '5m'),
-  ]);
-  const f = fut.status === 'fulfilled' ? fut.value : null;
-  const pts = f ? f.timestamp.map((t, i) => [t, f.indicators.quote[0].close[i]]).filter((p) => p[1] != null) : [];
-  return {
-    spot: spot.status === 'fulfilled' ? spot.value.price : null,
-    spotAt: spot.status === 'fulfilled' ? spot.value.updatedAt : null,
-    // ponytail: % change, range and intraday line come from COMEX futures; spot and futures move together, basis differs
-    fut: f ? { price: f.meta.regularMarketPrice, prev: f.meta.chartPreviousClose, high: f.meta.regularMarketDayHigh, low: f.meta.regularMarketDayLow } : null,
-    intraday: pts,
-    error: spot.status === 'rejected' && !f ? 'Sin datos de oro' : null,
-  };
-}
-
 async function cot() {
   const base = 'https://publicreporting.cftc.gov/resource/72hh-3qpy.json';
   const q = `?$where=cftc_contract_market_code='088691'&$order=report_date_as_yyyy_mm_dd DESC&$limit=160`;
@@ -100,7 +65,8 @@ async function calendar(env) {
 
 async function news(ctx, env) {
   const results = await Promise.allSettled(FEEDS.map(async ([name, url]) => {
-    const r = await fetch(url, { headers: UA });
+    // Hoy waits for the headlines on a cache miss: a feed that hangs from Cloudflare's IPs is dropped after 4 s
+    const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(4000) });
     if (!r.ok) throw new Error(`${name} ${r.status}`);
     return parseRss(await r.text(), name);
   }));
@@ -118,14 +84,11 @@ async function news(ctx, env) {
 }
 
 const ROUTES = {
-  '/api/gold': [15, () => gold()],
-  '/api/quotes': [60, async () => ({ indices: await quotes(INDICES), macro: await quotes(MACRO) })],
   '/api/cot': [3600, () => cot()],
   '/api/calendar': [900, (ctx, env) => calendar(env)],
-  '/api/news': [300, (ctx, env) => news(ctx, env)],
 };
 
-// Analysis modules: one memo per request so M1 can reuse M2..M11 without recomputing.
+// Analysis modules: one memo per request so a page module can reuse the others without recomputing.
 // bump MOD_V when a module changes the shape of its data, so a deploy never serves the old cached shape
 const MOD_V = 5;
 function moduleRunner(env, ctx) {
@@ -244,7 +207,7 @@ export default {
       return json({ ok: false, error: e.message }, 502);
     }
     const route = ROUTES[pathname];
-    if (!route) return env.ASSETS.fetch(req);
+    if (!route) return pathname.startsWith('/api/') ? json({ ok: false, error: 'No existe' }, 404) : env.ASSETS.fetch(req);
     const [ttl, fn] = route;
     try {
       const data = await cached(ctx, `${pathname.slice(5)}-v${MOD_V}`, ttl, () => fn(ctx, env));

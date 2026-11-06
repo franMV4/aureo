@@ -43,36 +43,6 @@ export function summarizeCot(rows) {
   };
 }
 
-// Yahoo v8 chart result -> compact quote.
-export function summarizeChart(r) {
-  const m = r.meta;
-  const t = r.timestamp ?? [];
-  const c = r.indicators?.quote?.[0]?.close ?? [];
-  const pts = t.map((s, i) => [s, c[i]]).filter((p) => p[1] != null);
-  const price = m.regularMarketPrice;
-  const back = (n) => pts.at(-1 - n)?.[1];
-  const pct = (from) => (from ? ((price - from) / from) * 100 : null);
-  const year = new Date().getUTCFullYear();
-  const lastPrevYear = pts.filter((p) => new Date(p[0] * 1000).getUTCFullYear() < year).at(-1)?.[1];
-  const tp = m.currentTradingPeriod?.regular;
-  const now = Date.now() / 1000;
-  return {
-    symbol: m.symbol,
-    name: m.shortName ?? m.symbol,
-    price,
-    currency: m.currency,
-    d1: m.regularMarketChangePercent ?? null,
-    w1: pct(back(5)),
-    m1: pct(back(21)),
-    ytd: pct(lastPrevYear),
-    high: m.regularMarketDayHigh,
-    low: m.regularMarketDayLow,
-    time: m.regularMarketTime,
-    open: tp ? now >= tp.start && now < tp.end : null,
-    spark: pts.slice(-30).map((p) => p[1]),
-  };
-}
-
 // --- RSS -------------------------------------------------------------------
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };

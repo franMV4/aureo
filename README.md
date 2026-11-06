@@ -4,7 +4,7 @@ Plan del día para operar oro (XAU/USD) con el resto de mercados como contexto. 
 
 | Página | Qué hace |
 |---|---|
-| Hoy | Precio contado, sesión, balanza de 9 factores con su acierto medido, escenarios con probabilidad de tocar, niveles, velas de 15 min, riesgo y tamaño de posición, eventos y titulares, tu plan |
+| Hoy | Precio contado, sesión, balanza de 6 factores con su acierto medido, escenarios con probabilidad de tocar, niveles, velas de 15 min, riesgo y tamaño de posición, eventos y titulares, tu plan |
 | Oro | 7 capítulos: técnico (velas 15m/1h/4h/D), volatilidad (GARCH, GJR, HMM), riesgo (VaR/ES, caídas, días de más de 3σ), proyección (abanico, mapa de probabilidades), posicionamiento (COT, GLD), macro, relaciones |
 | Mercados | Mapa de calor por periodos, momentum frente a volatilidad, correlaciones; buscador de cualquier ticker |
 | `/a/TICKER` | Ficha de cualquier activo de Yahoo (acciones, cripto, futuros) |
@@ -17,7 +17,7 @@ Plan del día para operar oro (XAU/USD) con el resto de mercados como contexto. 
 ```bash
 npm install
 npm run dev        # http://localhost:8788 (usa la base local ya copiada de MarketDesk)
-npm test           # 31 tests
+npm test           # 34 tests
 npm run factors    # backtest de los factores (1 min); repítelo de vez en cuando
 node scripts/check-sources.mjs   # qué fuentes responden
 ```

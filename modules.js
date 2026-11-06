@@ -1,4 +1,4 @@
-// The 15 analysis modules. Each returns { data, reading } built from D1 (+ a few live calls).
+// The analysis modules the pages use. Each returns { data, reading } built from D1 (+ a few live calls).
 // Readings are rule-based plain Spanish sentences; thresholds live here so Analysis can tune them in one place.
 import { YAHOO, RELEASES, FOMC } from './config.js';
 import * as A from './analytics.js';
@@ -178,21 +178,6 @@ async function m8(db) {
   };
 }
 
-// M9 — commodities
-async function m9(db) {
-  const cm = YAHOO.filter((y) => y.g === 'metal' || y.g === 'energy');
-  const rows = await Promise.all(cm.map((y) => S(db, y.s, 400)));
-  const list = cm.map((y, i) => ({ s: y.s, label: y.label, ...quote(rows[i]) }));
-  const [hg, gc, tnx] = [rows[cm.findIndex((y) => y.s === 'HG=F')], rows[cm.findIndex((y) => y.s === 'GC=F')], await S(db, '^TNX', 400)];
-  const cuau = A.align(hg, gc).map((r) => ({ d: r.d, v: (r.v[0] / r.v[1]) * 1000 }));
-  const a = chg(cuau, 20), b = diffN(tnx, 20);
-  const agree = a == null || b == null ? null : Math.sign(a) === Math.sign(b);
-  return {
-    data: { list, cuau: cuau.slice(-250), tnx: tnx.slice(-250) },
-    reading: agree == null ? 'Sin datos de cobre/oro.' : agree ? `Cobre/oro (${sgn(a, 1, ' %')}) y bono a 10 años (${sgn(b * 100, 0, ' pb')}) van en la misma dirección en 20 días: coherentes.` : `Cobre/oro (${sgn(a, 1, ' %')}) y bono a 10 años (${sgn(b * 100, 0, ' pb')}) se separan en 20 días: uno de los dos se equivoca.`,
-  };
-}
-
 // M10 — calendar extras: historical gold reaction by release, actuals and surprises
 async function m10(db) {
   const hist = (await db.prepare('SELECT kind, t, r15, r60, rday, surprise, actual, forecast, title FROM events WHERE kind IS NOT NULL ORDER BY t').all()).results;
@@ -232,23 +217,6 @@ async function m11(db) {
   };
 }
 
-// M12 — news intelligence: hot topics and statement redlines. c.news() = the ranked items from the worker.
-async function m12(db, c) {
-  const news = await c.news();
-  const now = Date.now(), H = 36e5;
-  const count = (from, to) => { const k = {}; for (const n of news.items) if (n.time >= now - from * H && n.time < now - to * H) for (const t of n.tags) k[t] = (k[t] || 0) + 1; return k; };
-  const recent = count(12, 0), before = count(36, 12);
-  const topics = Object.keys({ ...recent, ...before }).map((t) => ({ tag: t, recent: recent[t] || 0, before: before[t] || 0, accel: (before[t] || 0) >= 2 && (recent[t] || 0) >= 6 && (recent[t] || 0) / 12 >= 2 * ((before[t] || 0) / 24) })).sort((a, b) => b.recent - a.recent);
-  const diffOf = async (k) => {
-    const st = (await kvGet(db, k))?.v;
-    if (!st || st.length < 2) return st?.length ? { newer: st[0], diff: null } : null;
-    return { newer: { date: st[0].date, url: st[0].url }, older: { date: st[1].date, url: st[1].url }, diff: A.wordDiff(st[1].text, st[0].text) };
-  };
-  const [fomc, ecb] = await Promise.all([diffOf('stmt:fomc'), diffOf('stmt:ecb')]);
-  const hot = topics.filter((t) => t.accel).map((t) => t.tag);
-  return { data: { topics, fomc, ecb }, reading: hot.length ? `Temas en aceleración: ${hot.join(', ')}.` : `Tema dominante: ${topics[0]?.tag ?? '—'} (${topics[0]?.recent ?? 0} titulares en 12 h).` };
-}
-
 // M13 — statistics and seasonality
 const CORR_SET = [['GC=F', 'Oro'], ['SI=F', 'Plata'], ['DX-Y.NYB', 'DXY'], ['^TNX', 'US 10Y', true], ['^GSPC', 'S&P 500'], ['BTC-USD', 'Bitcoin'], ['CL=F', 'WTI'], ['HG=F', 'Cobre']];
 async function m13(db) {
@@ -271,41 +239,5 @@ async function m13(db) {
   };
 }
 
-// M14 — reports and journal
-async function m14(db) {
-  const reports = (await db.prepare('SELECT kind, d, body FROM reports ORDER BY d DESC LIMIT 30').all()).results.map((r) => ({ ...r, body: JSON.parse(r.body) }));
-  const journal = (await db.prepare('SELECT id, d, created, bias, levels, note, hit FROM journal ORDER BY d DESC, id DESC LIMIT 60').all()).results;
-  const rate = (n) => { const e = journal.filter((j) => j.hit != null).slice(0, n); return e.length ? { n: e.length, pct: (e.filter((j) => j.hit).length / e.length) * 100 } : null; };
-  const r20 = rate(20), r60 = rate(60);
-  return { data: { reports, journal, hit20: r20, hit60: r60 }, reading: r20 ? `Tu sesgo diario acertó el ${num(r20.pct, 0)} % de las últimas ${r20.n} sesiones evaluadas.` : 'Apunta tu sesgo cada día y aquí verás tu tasa de acierto.' };
-}
-
-// M15 — alerts
-async function m15(db, c) {
-  const env = c.env;
-  const levels = (await db.prepare('SELECT id, price, label FROM levels ORDER BY price DESC').all()).results;
-  const sent = (await db.prepare('SELECT key, t, text FROM alerts_log ORDER BY t DESC LIMIT 20').all()).results;
-  const on = !!(env.TELEGRAM_TOKEN && env.TELEGRAM_CHAT);
-  return { data: { telegram: on, levels, sent }, reading: on ? `Alertas activas por Telegram; ${levels.length} niveles vigilados.` : 'Telegram sin configurar: las alertas se registran aquí pero no se envían.' };
-}
-
-// M1 — today: gold bias from the other modules
-async function m1(db, c) {
-  const [r2, r3, r4, r5, r10, r11] = await Promise.all(['m2', 'm3', 'm4', 'm5', 'm10', 'm11'].map(c.get));
-  const gc = await S(db, 'GC=F', 120);
-  const g = r11.data.markets.find((m) => m.id === 'gold');
-  const x = {
-    dxy5: r4.data?.dxy5 ?? null, ry5: r4.data?.ry5 ?? null, price: gc.at(-1)?.v, sma20: A.sma(vals(gc), 20), sma50: A.sma(vals(gc), 50),
-    regime: r2.data.label, etf5: r5.data?.d5 ?? null, cot: g?.idx156 ?? null, surprise: r10.data.surpriseIndex,
-  };
-  const b = A.bias(x);
-  const bt = (await kvGet(db, 'backtest'))?.v ?? null;
-  const drivers = b.components.filter((c) => c.vote !== 0).map((c) => `${c.k[0].toLowerCase()}${c.k.slice(1)} ${c.vote > 0 ? 'a favor' : 'en contra'}`);
-  return {
-    data: { ...b, inputs: x, regime: r2.data.label, levels: r3.data?.levels ?? [], expected: r3.data?.expected, backtest: bt },
-    reading: `Sesgo ${b.label} (${sgn(b.score, 0)} de ±7)${drivers.length ? `: ${drivers.join(', ')}` : ''}. Régimen ${r2.data.label.toLowerCase()}.`,
-  };
-}
-
-export const MODULES = { m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15 };
-export const TTL = { m1: 300, m2: 300, m3: 60, m4: 3600, m5: 3600, m6: 3600, m7: 300, m8: 300, m9: 300, m10: 900, m11: 3600, m12: 300, m13: 21600, m14: 30, m15: 30 };
+export const MODULES = { m2, m3, m4, m5, m6, m7, m8, m10, m11, m13 };
+export const TTL = { m2: 300, m3: 60, m4: 3600, m5: 3600, m6: 3600, m7: 300, m8: 300, m10: 900, m11: 3600, m13: 21600 };

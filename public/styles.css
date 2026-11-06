@@ -274,7 +274,7 @@ table { border-collapse: collapse; width: 100%; }
 .tbl td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .tbl tr:last-child td { border-bottom: 0; }
 .tbl td.num, .tbl th.num { text-align: right; }
-.tbl td.num { font-weight: 500; }
+.tbl td.num { font-weight: 500; white-space: nowrap; }
 .tbl tbody tr.link { cursor: pointer; }
 .tbl tbody tr.link:hover td, .tbl tbody tr.on td { background: var(--glass-hover); }
 .tbl .sub { color: var(--ink-3); font-size: 12px; font-weight: 400; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atr, corr, align, ols2, expectedRange, strength, parseNum, reactionStats, seasonalityMonthly, streak, cotStats, fedPath, wordDiff, releaseDates, regime, bias } from './analytics.js';
+import { atr, corr, align, ols2, expectedRange, strength, parseNum, reactionStats, seasonalityMonthly, streak, cotStats, fedPath, releaseDates, regime } from './analytics.js';
 
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
@@ -67,20 +67,13 @@ test('fedPath reads the month after each meeting', () => {
   close(p[1].cumulative, -0.375); close(p[1].cutProb, 100);
 });
 
-test('wordDiff marks removed and added words', () => {
-  const d = wordDiff('rates were held steady', 'rates were lowered');
-  assert.deepEqual(d.filter((x) => x.op !== '=').map((x) => x.op + x.w), ['-held', '-steady', '+lowered']);
-});
-
 test('releaseDates keeps past dates only', () => {
   const html = '<td>January 10, 2025</td><td>December 16, 2099</td>';
   assert.deepEqual(releaseDates(html, new Date('2026-01-01')), ['2025-01-10']);
 });
 
-test('regime and bias labels', () => {
+test('regime label', () => {
   assert.equal(regime({ vixRatio: 1.1, vix: 30, hyChg20: 0.8, spxVs200: -2, move: 130, cuAuChg20: -3 }).label, 'RISK-OFF');
-  const b = bias({ dxy5: -1, ry5: -0.1, price: 10, sma20: 9, sma50: 8, regime: 'RISK-OFF', etf5: 5, cot: 50, surprise: null });
-  assert.equal(b.score, 5); assert.equal(b.label, 'COMPRADOR');
 });
 
 import { zonedToUtc, eventMoves } from './analytics.js';
