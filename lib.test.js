@@ -60,3 +60,10 @@ test('eventWords picks today high-impact events only', () => {
   ], now);
   assert.deepEqual(w, ['cpi']);
 });
+
+test('onlyChanged: skips rows already stored identically', async () => {
+  const { onlyChanged } = await import('./store.js');
+  const have = [{ d: '2026-11-25', v: 2650, o: null }, { d: '2026-11-26', v: 2660.5, o: 1 }];
+  const rows = [{ d: '2026-11-25', v: 2650 }, { d: '2026-11-26', v: 2661, o: 1 }, { d: '2026-11-27', v: 2670 }];
+  assert.deepEqual(onlyChanged(have, rows, 'd', ['v', 'o']).map((r) => r.d), ['2026-11-26', '2026-11-27']);
+});

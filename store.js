@@ -14,12 +14,28 @@ async function batch(db, stmts) {
   for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
 }
 
+// The crons refetch overlapping windows every 15 min and D1's free plan caps rows_written at 100k/day,
+// so only rows that are new or changed (revisions, the bar still forming) are written. Reads are cheap.
+const sig = (r, cols) => cols.map((c) => r[c] ?? null).join('|');
+export function onlyChanged(have, rows, key, cols) {
+  const old = new Map(have.map((r) => [r[key], sig(r, cols)]));
+  return rows.filter((r) => old.get(r[key]) !== sig(r, cols));
+}
+
+async function existing(db, sql, id, rows, key) {
+  if (!rows.length) return [];
+  const from = rows.reduce((m, r) => (r[key] < m ? r[key] : m), rows[0][key]);
+  return (await db.prepare(sql).bind(id, from).all()).results;
+}
+
 export async function upsertObs(db, key, rows) {
+  rows = onlyChanged(await existing(db, 'SELECT d, v, o, h, l FROM obs WHERE series = ? AND d >= ?', key, rows, 'd'), rows, 'd', ['v', 'o', 'h', 'l']);
   const st = db.prepare('INSERT OR REPLACE INTO obs (series, d, v, o, h, l) VALUES (?, ?, ?, ?, ?, ?)');
   await batch(db, rows.map((r) => st.bind(key, r.d, r.v, r.o ?? null, r.h ?? null, r.l ?? null)));
 }
 
 export async function upsertBars(db, sym, rows) {
+  rows = onlyChanged(await existing(db, 'SELECT t, o, h, l, c FROM bars WHERE sym = ? AND t >= ?', sym, rows, 't'), rows, 't', ['o', 'h', 'l', 'c']);
   const st = db.prepare('INSERT OR REPLACE INTO bars (sym, t, o, h, l, c) VALUES (?, ?, ?, ?, ?, ?)');
   await batch(db, rows.map((b) => st.bind(sym, b.t, b.o, b.h, b.l, b.c)));
 }
