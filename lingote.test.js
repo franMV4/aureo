@@ -1,3 +1,7 @@
+import { tradeDate } from './sources.js';
+import { buildSessions, hourProfile, varLeft, levelTest, touchCheck } from './studies.js';
+import { precedents, bigFalls } from './precedents.js';
+import { dayReport } from './parte.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ema, rsi, garch, garchHorizon, hmm, touchProb, phi, riskStats, drawdowns, ar1Test, fanCheck, garchSigmaAt } from './quant.js';
@@ -88,6 +92,8 @@ test('levels: swings, clusters, merge and scenarios', () => {
 
   const daily = Array.from({ length: 60 }, (_, i) => ({ d: `d${String(i).padStart(3, '0')}`, o: 100, h: 102 + (i % 7 === 3 ? 3 : 0), l: 98 - (i % 9 === 4 ? 3 : 0), v: 100 }));
   const lv = dayLevels({ daily, today: { open: 100, asiaHigh: 101, asiaLow: 99.2, asiaDone: true }, price: 100.2, atr: 4, weekOpen: 99.5, monthOpen: 97 });
+  // round numbers are round in spot: with futures 3 $ above, the 100 handle sits at 103 on the futures scale
+  assert.ok(dayLevels({ daily, price: 103.2, atr: 4, basis: 3 }).some((l) => l.labels.includes('Número redondo (100)') && Math.abs(l.p - 103) < 0.7));
   assert.ok(lv.some((l) => l.side === 'R') && lv.some((l) => l.side === 'S'));
   assert.ok(lv.every((l, i) => !i || lv[i - 1].p > l.p));
   assert.ok(!lv.some((l) => l.labels.some((x) => x.includes('ATR'))));
@@ -148,4 +154,50 @@ test('journal plan judged in R on 15-minute bars', () => {
   // stop on the wrong side or neutral bias: nothing to judge
   assert.equal(tradeR({ bias: 1, entry: 100, invalid: 101, bars: [] }), null);
   assert.equal(tradeR({ bias: 0, entry: 100, invalid: 98, bars: [] }), null);
+});
+
+test('daily bars land on their trading date across clock changes and on Sunday evening', () => {
+  const t = (s) => Date.parse(s) / 1000;
+  assert.equal(tradeDate('GC=F', t('2026-07-06T04:00:00Z'), -5 * 3600), '2026-07-06'); // summer bar, winter offset
+  assert.equal(tradeDate('GC=F', t('2026-12-01T05:00:00Z'), -4 * 3600), '2026-12-01'); // winter bar, summer offset
+  assert.equal(tradeDate('GC=F', t('2026-11-30T00:30:00Z'), -5 * 3600), '2026-11-30'); // Sunday 19:30 NY trades for Monday
+  assert.equal(tradeDate('GC=F', t('2026-12-01T21:30:00Z'), -5 * 3600), '2026-12-01'); // Tuesday 16:30 NY
+  assert.equal(tradeDate('^GSPC', t('2026-07-06T13:30:00Z'), -5 * 3600), '2026-07-06');
+  assert.equal(tradeDate('BTC-USD', t('2026-12-01T23:30:00Z'), 0), '2026-12-01');
+});
+
+test('session studies: a random walk shows no edge and the variance profile adds up', () => {
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, g = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(6.283185 * rnd());
+  const bars = []; let p = 4000;
+  for (let d = 0; d < 500; d++) for (let h = 0; h < 23; h++) { const o = p; let hi = p, lo = p; for (let k = 0; k < 60; k++) { p += g() * 0.8; hi = Math.max(hi, p); lo = Math.min(lo, p); } bars.push({ t: d * 86400 + h * 3600, o, h: hi, l: lo, c: p }); }
+  const S = buildSessions(bars, (ms) => { const d = Math.floor(ms / 864e5); return { date: new Date(d * 864e5).toISOString().slice(0, 10), start: d * 864e5 }; });
+  const hp = hourProfile(S);
+  assert.ok(Math.abs(hp.share.reduce((a, b) => a + b, 0) - 100) < 1e-6);
+  assert.ok(Math.abs(hp.left[12] - 11 / 23) < 0.06 && hp.left[23] < 1e-9);
+  assert.equal(varLeft(hp.left, 0), 1);
+  for (const l of levelTest(S)) if (l.n > 80) assert.ok(Math.abs(l.brk - 50) < 3.5 * l.se + 4, `${l.k} ${l.brk}`);
+  const tc = touchCheck(S, hp.left);
+  for (const b of tc.buckets) if (b.n > 400) assert.ok(Math.abs(b.p - b.real) < 9, `${b.p} ${b.real}`);
+});
+
+test('precedents: past only, separated episodes; falls from a high are measured to the bottom', () => {
+  const gc = Array.from({ length: 1500 }, (_, i) => ({ d: new Date(Date.UTC(2010, 0, 1) + i * 864e5).toISOString().slice(0, 10), v: 1000 + 120 * Math.sin(i / 40) + i * 0.1 + ((i * 7919) % 13) }));
+  const p = precedents(gc, 12);
+  assert.equal(p.list.length, 12);
+  const idx = p.list.map((l) => gc.findIndex((r) => r.d === l.d)).sort((a, b) => a - b);
+  for (let i = 1; i < idx.length; i++) assert.ok(idx[i] - idx[i - 1] >= 20);
+  assert.ok(idx.at(-1) + 60 < gc.length);
+  const f = bigFalls([100, 110, 99, 88, 100, 111, 112, 90].map((v, i) => ({ d: `d${i}`, v })));
+  assert.equal(f.length, 2);
+  assert.equal(Math.round(f[0].depth), -20); assert.equal(f[0].down, 2); assert.equal(f[0].total, 4); assert.equal(f[1].end, null);
+});
+
+test('day report: the headline follows the move, the range and the release', () => {
+  const base = { price: 3640, d1: -2.9, sigmaPct: 1.84, closed: false, range: 125, atr: 129, used: 0.97, hour: 10.7, ahead: { p50: 1.26 }, ext: { hi: 37, lo: 44 }, up: { trigger: 3721, pTrigger: 18 }, down: null, total: -5, prevTotal: -3 };
+  const nfp = { kind: 'nfp', mins: 220, time: '14:30', abs: 24, n: 20 };
+  assert.equal(dayReport({ ...base, next: nfp }).title, 'El oro cae con fuerza y faltan las nóminas de EE. UU..'.replace('..', '.'));
+  assert.match(dayReport({ ...base, next: null }).title, /recorrido de un día entero/);
+  assert.match(dayReport({ ...base, next: { ...nfp, mins: 12 } }).title, /^Faltan 12 minutos/);
+  assert.match(dayReport({ ...base, closed: true, next: null }).title, /^Mercado cerrado/);
+  assert.match(dayReport({ ...base, next: nfp }).body.join(' '), /unos 38 \$ más.*44 de cada 100.*14:30 salen/s);
 });

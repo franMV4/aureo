@@ -29,7 +29,7 @@ Cada indicador lleva al lado su acierto medido con un backtest fuera de muestra 
 
 - Cloudflare Worker + D1, cron cada 15 min, front sin framework (HTML/CSS/JS), velas con lightweight-charts.
 - Solo datos gratuitos: Yahoo (con retraso en algunos mercados), gold-api, CFTC, FRED, SPDR, Forex Factory, RSS.
-- Páginas: Hoy, Oro (7 capítulos), Mercados, ficha de activo, Agenda, Diario, Método.
+- Páginas: Hoy, Oro (10 capítulos), Mercados, ficha de activo, Agenda, Diario, Método.
 - Escritura (plan, diario) solo tras Cloudflare Access.
 - Abierto: cuentas, pagos y página de presentación para la venta (aún no decidido cuándo).
 
@@ -42,7 +42,8 @@ Cada indicador lleva al lado su acierto medido con un backtest fuera de muestra 
 
 ## Evidence on Hand
 
-- Backtest real de 9 factores (kv `factors:backtest`): ninguno supera a su base fuera de muestra; tipos reales es el más cercano; el COT a la contra falla.
+- Backtest real de 6 factores (kv `factors:backtest`): solo Flujo ETF gana al azar a un mes en los dos periodos, con pocas ventanas; el total no es una señal.
+- Estudios de la sesión (kv `studies`, 566 sesiones): ningún nivel clásico rompe o aguanta más que una moneda; la probabilidad de tocar un nivel se cumple con ±2 puntos de error; los precedentes no aciertan la dirección.
 - No hay clientes, testimonios ni precios: no inventarlos.
 
 ## Product Principles

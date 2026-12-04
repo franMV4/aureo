@@ -24,7 +24,7 @@ jobs:
           base="/${GITHUB_REPOSITORY#*/}/"
           cp -r public _site
           # assets relative to <base>, so deep links like /aureo/a/GC=F still find them; 404.html = SPA fallback
-          sed -i -e "s|<head>|<head>\n<base href=\"$base\">|" -e 's|href="/styles.css"|href="styles.css"|; s|href="/favicon.svg"|href="favicon.svg"|; s|src="/help.js"|src="help.js"|; s|src="/app.js"|src="app.js"|' _site/index.html
+          sed -i -E -e "s|<head>|<head>\n<base href=\"$base\">|" -e 's#(href|src)="/([a-z0-9/-]+\.(css|js|svg|woff2))"#\1="\2"#g' _site/index.html
           cp _site/index.html _site/404.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

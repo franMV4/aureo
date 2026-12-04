@@ -18,12 +18,22 @@ export async function yahoo(sym, range, interval) {
   return j.chart.result[0];
 }
 
-// Daily OHLC rows keyed by the exchange's local date.
-export async function yahooDaily(sym, range = '5d') {
-  const r = await yahoo(sym, range, '1d');
-  const q = r.indicators.quote[0], off = r.meta.gmtoffset ?? 0;
-  return (r.timestamp ?? []).map((t, i) => ({ d: new Date((t + off) * 1000).toISOString().slice(0, 10), v: q.close[i], o: q.open[i], h: q.high[i], l: q.low[i] })).filter((x) => x.v != null);
+// Trading date of a daily bar. Yahoo stamps past bars at local midnight but sends only today's gmtoffset, so across a
+// clock change a bare t + offset lands on the previous day; and it stamps the live bar with the last trade, so a future
+// trading on Sunday at 19:00 came out as a "Sunday" bar. Pushing the clock forward fixes both: futures open at 18:00
+// New York (+6 h), forex at 22:00 London (+3 h), anything else just needs the missing hour (+2 h). Crypto is UTC.
+export function tradeDate(sym, t, off) {
+  const push = /-USD$/.test(sym) ? 0 : /=F$/.test(sym) ? 6 : /=X$/.test(sym) ? 3 : 2;
+  return new Date((t + off + push * 3600) * 1000).toISOString().slice(0, 10);
 }
+
+// Daily OHLC rows of a Yahoo chart result, keyed by trading date, one per date (the live bar wins).
+export function dailyRows(sym, r) {
+  const q = r.indicators.quote[0], off = r.meta.gmtoffset ?? 0, by = new Map();
+  (r.timestamp ?? []).forEach((t, i) => { if (q.close[i] != null) { const d = tradeDate(sym, t, off); by.set(d, { d, v: q.close[i], o: q.open[i], h: q.high[i], l: q.low[i] }); } });
+  return [...by.values()];
+}
+export const yahooDaily = async (sym, range = '5d') => dailyRows(sym, await yahoo(sym, range, '1d'));
 
 export async function yahooBars(sym, range, interval) {
   const r = await yahoo(sym, range, interval);

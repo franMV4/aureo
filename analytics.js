@@ -167,7 +167,7 @@ export function regime(x) {
     { k: 'Cobre/oro 20d', v: x.cuAuChg20, vote: x.cuAuChg20 == null ? 0 : vote(x.cuAuChg20 > 2, x.cuAuChg20 < -2), why: x.cuAuChg20 > 2 ? 'el cobre gana al oro: apetito cíclico' : x.cuAuChg20 < -2 ? 'el oro gana al cobre: defensa' : 'cobre/oro sin dirección' },
   ];
   const score = parts.reduce((s, p) => s + p.vote, 0);
-  return { score, label: score >= 2 ? 'RISK-ON' : score <= -2 ? 'RISK-OFF' : 'NEUTRO', parts };
+  return { score, label: score >= 2 ? 'Apetito por el riesgo' : score <= -2 ? 'Huida del riesgo' : 'Riesgo sin dirección', parts };
 }
 
 // "2026-10-14" + "08:30" in America/New_York -> epoch seconds (DST-correct via Intl).

@@ -73,7 +73,7 @@ test('releaseDates keeps past dates only', () => {
 });
 
 test('regime label', () => {
-  assert.equal(regime({ vixRatio: 1.1, vix: 30, hyChg20: 0.8, spxVs200: -2, move: 130, cuAuChg20: -3 }).label, 'RISK-OFF');
+  assert.equal(regime({ vixRatio: 1.1, vix: 30, hyChg20: 0.8, spxVs200: -2, move: 130, cuAuChg20: -3 }).label, 'Huida del riesgo');
 });
 
 import { zonedToUtc, eventMoves } from './analytics.js';

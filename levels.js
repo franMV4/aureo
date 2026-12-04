@@ -38,7 +38,7 @@ const round = (step, from, to) => { const out = []; for (let v = Math.ceil(from 
 
 // daily: [{d,o,h,l,v}] up to the last complete session; today: {open, asiaHigh, asiaLow, asiaDone};
 // prevWeek / prevMonth: {h, l}; vwap / prevVwap: volume-weighted price of this and the previous session.
-export function dayLevels({ daily, today, price, atr, weekOpen, monthOpen, prevWeek, prevMonth, vwap, prevVwap }) {
+export function dayLevels({ daily, today, price, atr, weekOpen, monthOpen, prevWeek, prevMonth, vwap, prevVwap, basis = 0 }) {
   const prev = daily.at(-1), tol = 0.15 * atr, L = [];
   const add = (p, label, weight) => p != null && isFinite(p) && L.push({ p, labels: [label], weight });
   add(prev.h, 'Máximo de ayer', 2);
@@ -59,8 +59,8 @@ export function dayLevels({ daily, today, price, atr, weekOpen, monthOpen, prevW
   for (const z of clusterSwings(swings(daily.slice(-180).map((b) => ({ d: b.d, h: b.h, l: b.l }))), 0.5 * atr)) {
     if (z.touches >= 2 && Math.abs(z.p - price) <= 3 * atr) add(z.p, `Zona de giro (${z.touches} toques)`, Math.min(3, z.touches));
   }
-  // in gold the 100 $ handles matter more than the 50s
-  for (const v of round(50, price - 1.5 * atr, price + 1.5 * atr)) add(v, v % 100 ? 'Número redondo (50)' : 'Número redondo (100)', v % 100 ? 0.5 : 1);
+  // in gold the 100 $ handles matter more than the 50s; they are round in spot, where most people watch them
+  for (const v of round(50, price - basis - 1.5 * atr, price - basis + 1.5 * atr)) add(v + basis, v % 100 ? 'Número redondo (50)' : 'Número redondo (100)', v % 100 ? 0.5 : 1);
   // more than 3 ATR away is not a level for today
   return mergeLevels(L.filter((l) => Math.abs(l.p - price) <= 3 * atr), tol).map((l) => ({ ...l, side: l.p > price ? 'R' : 'S', dist: l.p - price, strong: l.weight >= 2.5 })).sort((a, b) => b.p - a.p);
 }
@@ -86,14 +86,17 @@ export function levelStats(daily) {
   return { n, from: daily[1]?.d, pdh: out('pdh'), pdl: out('pdl'), pwh: out('pwh'), pwl: out('pwl') };
 }
 
-// Breakout and breakdown scenarios. sigma = 1-day stdev in $, dayLeft = fraction of the session left.
-// A trigger needs real weight (>= 3) and room (>= 0.3 ATR away); the target must pay at least 1.5 R.
+// Breakout and breakdown scenarios. sigma = 1-day stdev in $.
+// dayLeft = share of the day's variance still to come. A trigger needs weight and room (>= 0.2 ATR away); the target must pay at least 1.5 R.
 export function scenarios({ price, levels, atr, sigma, dayLeft }) {
   const sT = sigma * Math.sqrt(Math.max(dayLeft, 0.05)), risk = 0.25 * atr;
   const above = levels.filter((l) => l.p > price).sort((a, b) => a.p - b.p);
   const below = levels.filter((l) => l.p < price).sort((a, b) => b.p - a.p);
   const make = (dir, arr) => {
-    const trig = arr.find((l) => l.weight >= 3 && Math.abs(l.p - price) >= 0.3 * atr);
+    // a level nobody will see today is no plan: the heaviest class with 15 % or more of being reached; failing that, 5 %
+    const near = (min) => arr.filter((l) => Math.abs(l.p - price) >= 0.2 * atr && touchProb(l.p - price, sT) >= min);
+    const pick = (a) => a.find((l) => l.weight >= 3) ?? a.find((l) => l.weight >= 2) ?? a.find((l) => l.weight >= 1);
+    const trig = pick(near(0.15)) ?? pick(near(0.05));
     if (!trig) return null;
     // ponytail: with no mapped level far enough beyond the trigger, aim 1.5 R past it
     const tgt = arr.find((l) => (l.p - trig.p) * dir >= 1.5 * risk && l.weight >= 1) ?? { p: trig.p + dir * 1.5 * risk, labels: ['1,5 R más allá'] };

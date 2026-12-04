@@ -4,16 +4,20 @@ import { YAHOO } from './config.js';
 import * as A from './analytics.js';
 import * as Q from './quant.js';
 import { series, kvGet, daysAgo, iso } from './store.js';
-import { yahoo, yahooDaily, yahooBars, COT_MARKETS, UA } from './sources.js';
+import { yahoo, yahooDaily, yahooBars, dailyRows, COT_MARKETS, UA } from './sources.js';
 import { factorInputs, scoreFactors } from './factors.js';
 import { dayLevels, scenarios, levelStats } from './levels.js';
 import { cotIndex } from './lib.js';
+import { varLeft, usedBucket, HOURS } from './studies.js';
+import { precedents, situations, bigFalls } from './precedents.js';
+import { dayReport } from './parte.js';
 import { align3, moves, fitBetas, attribute, vqBand } from './vq.js';
 
 const vals = (rows) => rows.map((r) => r.v);
 const chg = (rows, n) => (rows.length > n ? A.pct(rows.at(-1 - n).v, rows.at(-1).v) : null);
 const NY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
 const nyDate = (t) => NY.format(t);
+const MAD = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false });
 const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const safe = async (p, d = null) => { try { return await p; } catch { return d; } };
 
@@ -43,9 +47,15 @@ async function goldSeries(db) {
   return { gc, dxy, ry, vix, vix3m, gld };
 }
 
+// Finished gold sessions only: today's bar is still forming and would pass for a close in every model.
+async function goldDone(db, from) {
+  const cut = session(Date.now()).date;
+  return (await series(db, 'y:GC=F', from)).filter((r) => r.v > 0 && r.d < cut);
+}
+
 // ---------- quant: volatility, regimes, risk and projection of gold ----------
 async function quant(db) {
-  const gc = (await series(db, 'y:GC=F', '2006-01-01')).filter((r) => r.v > 0);
+  const gc = await goldDone(db, '2006-01-01');
   const closes = vals(gc), r = closes.slice(1).map((c, i) => (c / closes[i] - 1) * 100);
   const last = gc.at(-1), price = last.v;
   // ponytail: models are fitted on request and cached 6 h; move to a nightly script if the Worker hits its CPU limit
@@ -63,10 +73,6 @@ async function quant(db) {
   const gvzNow = gvz.at(-1)?.v ?? null, useGvz = gvzNow != null && miss(chkV) < miss(chkG);
   const hzFan = useGvz ? hz.map((_, k) => (gvzNow / Math.sqrt(252)) * Math.sqrt(k + 1)) : hz;
   const dd = Q.drawdowns(closes.slice(-756));
-  // probability table on round numbers: about ±2.5 monthly sigmas, step 25/50/100/250 $
-  const s20 = (price * hzFan[19]) / 100, step = [25, 50, 100, 250, 500].find((x) => x >= s20 / 2.5) ?? 500;
-  const grid = []; for (let L = Math.ceil((price - 2.5 * s20) / step) * step; L <= price + 2.5 * s20; L += step) grid.push(L);
-  const odds = (L, h) => { const d = Math.log(L / price) * 100, s = hzFan[h - 1]; return { touch: Q.touchProb(d, s) * 100, above: (1 - Q.phi(d / s)) * 100 }; };
   return {
     data: {
       d: last.d, price,
@@ -79,11 +85,10 @@ async function quant(db) {
       dd: { max: dd.max, current: dd.current, series: dd.series.map((v, i) => ({ d: gc.at(-756 + i).d, v })) },
       hist: Q.histogram(r.slice(-1000)),
       ar1: Q.ar1Test(r.slice(-2500)),
-      fan: Q.fan(price, hzFan), fanSource: useGvz ? 'GVZ' : 'GARCH',
+      fan: Q.fan(price, hzFan), sig: hzFan, fanSource: useGvz ? 'GVZ' : 'GARCH',
       fanCheck: chkG.map((c, i) => ({ h: c.h, n: c.n, garch90: c.in90, garch50: c.in50, gvz90: chkV[i].in90, gvz50: chkV[i].in50, in90: (useGvz ? chkV : chkG)[i].in90, in50: (useGvz ? chkV : chkG)[i].in50 })),
       fanFrom: gc.at(-750).d,
       recent: gc.slice(-40).map((row) => ({ d: row.d, v: row.v })),
-      probMap: grid.map((L) => { const a = odds(L, 5), b = odds(L, 20); return { level: L, touch5: a.touch, touch20: b.touch, above20: b.above }; }),
     },
     reading: `Volatilidad esperada mañana ${(g.next * Math.sqrt(252)).toFixed(1).replace('.', ',')} % anual (±${((price * g.next) / 100).toFixed(0)} $ en un día). Régimen ${['de calma', 'normal', 'agitado'][hm.current]} con ${Math.round(hm.states[hm.current].p * 100)} % de probabilidad.`,
   };
@@ -95,6 +100,7 @@ async function today(db, c) {
     safe(goldSpot()), safe(yahooBars('GC=F', '5d', '15m'), []), goldSeries(db), c.get('quant'), safe(c.get('m10')),
     kvGet(db, 'factors:backtest'), safe(c.news(), { items: [] }), series(db, 'y:EURUSD=X', daysAgo(10)),
   ]);
+  const st = (await kvGet(db, 'studies'))?.v ?? null;
   const now = Date.now();
   const lastBar = intra.at(-1);
   const ses = session(lastBar ? lastBar.t * 1000 : now);
@@ -118,6 +124,7 @@ async function today(db, c) {
   const hl = (rows) => (rows.length ? { h: Math.max(...rows.map((r) => r.h)), l: Math.min(...rows.map((r) => r.l)) } : null);
   const vwapOf = (bs) => { const w = bs.reduce((s, b) => s + (b.v || 0), 0); return w ? bs.reduce((s, b) => s + ((b.h + b.l + b.c) / 3) * (b.v || 0), 0) / w : null; };
   const lv = dayLevels({
+    basis,
     daily, price: fut, atr, weekOpen, monthOpen, prevWeek: hl(prevWeekRows), prevMonth: hl(prevMonthRows),
     vwap: vwapOf(todayBars), prevVwap: vwapOf(intra.filter((b) => b.t * 1000 >= ses.start - 24 * 36e5 && b.t * 1000 < ses.start)),
     today: { open, asiaHigh: asia.length ? Math.max(...asia.map((b) => b.h)) : null, asiaLow: asia.length ? Math.min(...asia.map((b) => b.l)) : null, asiaDone: now >= ses.asiaEnd },
@@ -125,29 +132,51 @@ async function today(db, c) {
   // one-day sigma from whichever vol (GARCH or implied GVZ) kept its promise best in the fan check
   const volSrc = q.data.fanSource, sigma = (fut * (volSrc === 'GVZ' ? q.data.gvz / Math.sqrt(252) : q.data.garch.next)) / 100;
   const closed = now > ses.end || now - (lastBar?.t ?? 0) * 1000 > 2 * 36e5;
-  const dayLeft = closed ? 1 : Math.max(0, Math.min(1, (ses.end - now) / (23 * 36e5)));
-  const sc = scenarios({ price: fut, levels: lv, atr, sigma, dayLeft });
-  const mapSc = (s) => s && { ...s, trigger: conv(s.trigger), target: conv(s.target), invalid: conv(s.invalid) };
-
-  const fx = factorInputs(S, S.gc.at(-1).d);
-  const fac = fx ? scoreFactors(fx) : null;
-  const hi = todayBars.length ? Math.max(...todayBars.map((b) => b.h)) : null, lo = todayBars.length ? Math.min(...todayBars.map((b) => b.l)) : null;
-  const prevClose = daily.at(-1).v;
+  const hour = closed ? 0 : Math.max(0, Math.min(HOURS, (now - ses.start) / 36e5));
 
   const evRows = (await db.prepare("SELECT id, t, country, title, impact, kind, forecast, previous, actual FROM events WHERE t >= ? AND t < ? AND impact IN ('High','Medium') AND country IN ('USD','EUR','CNY') ORDER BY t").bind(ses.start, ses.end + 24 * 36e5).all()).results;
   const stats = r10?.data?.stats ?? {};
-  const events = evRows.filter((e) => e.t < ses.end).map((e) => ({ ...e, react: e.kind && stats[e.kind]?.r60?.n ? { n: stats[e.kind].r60.n, abs60: stats[e.kind].r60.absMedian, absUsd: (stats[e.kind].r60.absMedian / 100) * price, up: stats[e.kind].r60.upPct } : null }));
-  const nextRed = (await db.prepare("SELECT t, title, country FROM events WHERE t > ? AND impact = 'High' AND country = 'USD' ORDER BY t LIMIT 1").bind(now).first()) ?? null;
+  const react = (e) => { const r = e.kind && stats[e.kind]?.r60; return r?.n ? { n: r.n, abs60: r.absMedian, absUsd: (r.absMedian / 100) * price, up: r.upPct } : null; };
+  const events = evRows.filter((e) => e.t < ses.end).map((e) => ({ ...e, react: react(e) }));
+  // several figures come out at the same minute: the one that moves gold most gives the name
+  const reds = (await db.prepare("SELECT t, title, country, kind FROM events WHERE t > ? AND impact = 'High' AND country = 'USD' ORDER BY t LIMIT 12").bind(now).all()).results;
+  const nextRed = reds.filter((e) => e.t === reds[0].t).map((e) => ({ ...e, react: react(e) })).sort((a, b) => (b.react?.n >= 5 ? b.react.abs60 : 0) - (a.react?.n >= 5 ? a.react.abs60 : 0))[0] ?? null;
+
+  // Sigma from now to each later moment of the session: today's volatility spread over the hours as gold really spends it
+  // (studies.hours), plus the extra jump of the red releases still to come (median 1 h move, as a sigma).
+  const left = st?.hours.left ?? Array.from({ length: HOURS + 1 }, (_, h) => 1 - h / HOURS), v0 = varLeft(left, hour);
+  const jumps = closed ? [] : [...new Map(events.filter((e) => e.t > now && e.impact === 'High' && e.react?.n >= 8).sort((a, b) => a.react.abs60 - b.react.abs60).map((e) => [e.t, e])).values()]
+    .map((e) => { const h = (e.t - ses.start) / 36e5, normal = sigma ** 2 * (varLeft(left, h) - varLeft(left, h + 1)); return { h, v: Math.max(0, (1.48 * (e.react.abs60 / 100) * fut) ** 2 - normal) }; });
+  const sigmaAt = (h) => Math.sqrt(sigma ** 2 * Math.max(0, v0 - varLeft(left, h)) + jumps.reduce((a, j) => a + j.v * Math.max(0, Math.min(1, h - j.h)), 0));
+  const cone = []; for (let h = Math.ceil(hour * 4 + 0.01) / 4; h <= HOURS; h += 0.25) cone.push({ t: ses.start + h * 36e5, s: sigmaAt(h) });
+  const sT = sigmaAt(HOURS);
+  const sc = scenarios({ price: fut, levels: lv, atr, sigma, dayLeft: (sT / sigma) ** 2 });
+  const mapSc = (s) => s && { ...s, trigger: conv(s.trigger), target: conv(s.target), invalid: conv(s.invalid) };
+
+  // the balance reads finished sessions, the same data the backtest saw
+  const facOf = (d) => { const x = d && factorInputs(S, d); return x ? scoreFactors(x) : null; };
+  const facDate = daily.at(-1).d, fac = facOf(facDate), facPrev = facOf(daily.at(-2)?.d);
+  const hi = todayBars.length ? Math.max(...todayBars.map((b) => b.h)) : null, lo = todayBars.length ? Math.min(...todayBars.map((b) => b.l)) : null;
+  const prevClose = daily.at(-1).v;
+
   const plan = await db.prepare('SELECT id, d, bias, levels, note, hit FROM journal WHERE d = ? ORDER BY id DESC LIMIT 1').bind(iso()).first();
   const cur = closed ? null : SESSIONS.find(([, a, b]) => now >= ses.start + a * 36e5 && now < ses.start + b * 36e5)?.[0] ?? null;
 
+  const used = hi != null ? (hi - lo) / atr : null, hh = Math.min(HOURS - 1, Math.max(1, Math.round(hour)));
+  const ahead = !closed && st && used != null ? st.ahead[hh]?.[usedBucket(used)] ?? null : null, ext = !closed && st ? st.extremes[hh] : null;
+  const d1 = A.pct(prevClose, fut), upS = mapSc(sc.up), downS = mapSc(sc.down);
+  const report = dayReport({
+    price, d1, sigmaPct: (sigma / fut) * 100, closed, range: hi != null ? hi - lo : null, atr, used, hour, ahead, ext, up: upS, down: downS, total: fac?.total, prevTotal: facPrev?.total,
+    next: nextRed && nextRed.t < ses.end ? { kind: nextRed.kind, mins: Math.ceil((nextRed.t - now) / 6e4), time: MAD.format(nextRed.t), abs: nextRed.react?.absUsd, n: nextRed.react?.n } : null,
+  });
+
   return {
     data: {
-      price, spot, fut, basis, closed, session: { ...ses, current: cur, dayLeft },
-      d1: A.pct(prevClose, fut), prevClose: conv(prevClose), high: conv(hi), low: conv(lo), range: hi != null ? hi - lo : null, atr, rangeAtr: hi != null ? ((hi - lo) / atr) * 100 : null,
-      factors: fac, factorDate: S.gc.at(-1).d, backtest: bt?.v ?? null,
+      report, price, spot, fut, basis, closed, session: { ...ses, current: cur, hour }, cone, ahead, ext, studies: st && { from: st.from, to: st.to, days: st.days, levels: st.levels },
+      d1, prevClose: conv(prevClose), high: conv(hi), low: conv(lo), range: hi != null ? hi - lo : null, atr, rangeAtr: hi != null ? ((hi - lo) / atr) * 100 : null,
+      factors: fac, factorsPrev: facPrev && { total: facPrev.total, list: facPrev.list.map((f) => ({ k: f.k, score: f.score })) }, factorDate: facDate, backtest: bt?.v ?? null,
       levels: lv.map((l) => ({ ...l, p: conv(l.p) })), levelStats: levelStats(S.gc.filter((r) => r.h != null && r.d < ses.date)), eurusd: eur.at(-1)?.v ?? null,
-      scenarios: { up: mapSc(sc.up), down: mapSc(sc.down), range: sc.range && { lo: conv(sc.range.lo), hi: conv(sc.range.hi), width: sc.range.width }, sigmaLeft: sc.sigmaLeft },
+      scenarios: { up: upS, down: downS, range: sc.range && { lo: conv(sc.range.lo), hi: conv(sc.range.hi), width: sc.range.width }, sigmaLeft: sc.sigmaLeft },
       risk: { atr, sigma, volSrc, garchAnn: q.data.garch.nextAnn, volPct: q.data.volPct, gvz: q.data.gvz, gvzPct: q.data.gvzPct, regime: q.data.hmm.states[q.data.hmm.current], var95: (q.data.risk.y4.var95 / 100) * price, es95: (q.data.risk.y4.es95 / 100) * price },
       bars: bars.map((b) => ({ t: b.t, o: conv(b.o), h: conv(b.h), l: conv(b.l), c: conv(b.c) })),
       events, nextRed, news: news.items.slice(0, 6), plan,
@@ -198,8 +227,7 @@ export async function asset(db, sym) {
   if (rows.length < 60) {
     const r = await yahoo(sym, '5y', '1d');
     name ??= r.meta.shortName ?? r.meta.longName ?? sym;
-    const qd = r.indicators.quote[0], off = r.meta.gmtoffset ?? 0;
-    rows = (r.timestamp ?? []).map((t, i) => ({ d: new Date((t + off) * 1000).toISOString().slice(0, 10), v: qd.close[i], o: qd.open[i], h: qd.high[i], l: qd.low[i] })).filter((x) => x.v != null);
+    rows = dailyRows(sym, r);
   }
   if (rows.length < 30) throw new Error('Sin histórico para ' + sym);
   const gold = sym === 'GC=F' ? null : await series(db, 'y:GC=F', daysAgo(420));
@@ -209,7 +237,7 @@ export async function asset(db, sym) {
   let cot = null;
   if (m) {
     const cr = (await db.prepare('SELECT d, net, oi FROM cot WHERE market = ? ORDER BY d').bind(m.id).all()).results;
-    if (cr.length > 30) cot = { name: m.name, kind: m.kind === 'd' ? 'Managed Money' : 'Leveraged Funds', d: cr.at(-1).d, net: cr.at(-1).net, change: cr.at(-1).net - cr.at(-2).net, idx26: cotIndex(cr.map((x) => x.net), 26), idx156: cotIndex(cr.map((x) => x.net), 156), hist: cr.slice(-104).map((x) => ({ d: x.d, v: x.net })) };
+    if (cr.length > 30) cot = { name: m.name, kind: m.kind === 'd' ? 'fondos' : 'fondos apalancados', d: cr.at(-1).d, net: cr.at(-1).net, change: cr.at(-1).net - cr.at(-2).net, idx26: cotIndex(cr.map((x) => x.net), 26), idx156: cotIndex(cr.map((x) => x.net), 156), hist: cr.slice(-104).map((x) => ({ d: x.d, v: x.net })) };
   }
   return {
     sym, name: name ?? sym, group: cfg?.g ?? null, ...st,
@@ -306,5 +334,24 @@ async function vq(db, c) {
   };
 }
 
-export const PAGES = { quant, today, markets, journal, vq };
-export const PAGES_TTL = { quant: 21600, today: 60, markets: 300, journal: 10, vq: 60 };
+// ---------- prec: past days like today, situations that hold now, and every big fall since 2000 ----------
+async function prec(db) {
+  const gc = await goldDone(db, '2000-01-01'), st = (await kvGet(db, 'studies'))?.v;
+  const p = precedents(gc), s = situations(gc), falls = bigFalls(gc), m = p.sum[1];
+  const f = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1).replace('.', ',')} %`;
+  return {
+    data: { ...p, price: gc.at(-1).v, situations: s, falls, check: st?.precedents ?? null },
+    reading: `En los ${m.n} momentos más parecidos desde ${p.from.slice(0, 4)}, el oro subió un mes después en ${Math.round((m.up / 100) * m.n)}; el resultado central fue ${f(m.med)}.`,
+  };
+}
+
+// ---------- ses: what the session usually does, hour by hour (kv written by scripts/studies.mjs) ----------
+async function ses(db) {
+  const st = (await kvGet(db, 'studies'))?.v;
+  if (!st) throw new Error('falta el estudio de la sesión: ejecuta npm run studies');
+  const h = st.hours.share, top = h.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map((x) => x[1]).sort((a, b) => a - b);
+  return { data: st, reading: `Tres horas, las de ${top.map((x) => `${x}:00`).join(', ').replace(/, ([^,]*)$/, ' y $1')}, reúnen el ${Math.round(top.reduce((a, i) => a + h[i], 0))} % del movimiento del día.` };
+}
+
+export const PAGES = { quant, today, markets, journal, vq, prec, ses };
+export const PAGES_TTL = { quant: 21600, today: 60, markets: 300, journal: 10, vq: 60, prec: 21600, ses: 3600 };

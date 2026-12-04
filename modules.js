@@ -6,7 +6,7 @@ import { series, kvGet, daysAgo } from './store.js';
 import { yahoo, COT_MARKETS } from './sources.js';
 
 const sgn = (v, d = 2, suf = '') => (v == null || !isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(d).replace('.', ',')}${suf}`);
-const num = (v, d = 2) => (v == null || !isFinite(v) ? '—' : v.toFixed(d).replace('.', ','));
+const num = (v, d = 2) => { if (v == null || !isFinite(v)) return '—'; const [i, f] = v.toFixed(d).split('.'); return i.replace(/\B(?=(\d{3})+$)/g, '.') + (f ? ',' + f : ''); };
 const vals = (rows) => rows.map((r) => r.v);
 const chg = (rows, n) => (rows.length > n ? A.pct(rows.at(-1 - n).v, rows.at(-1).v) : null);
 const diffN = (rows, n) => (rows.length > n ? rows.at(-1).v - rows.at(-1 - n).v : null);
@@ -92,10 +92,13 @@ async function m4(db) {
   const N = gRet.length, now = beta(N), prev = beta(N - 60), year = beta(N, 250);
   const series = [];
   for (let e = Math.max(60, N - 500); e <= N; e += 5) series.push({ d: rows[e].d, ...beta(e) });
+  // who moved gold over the last week, month and quarter: today's 120-session betas times what each driver did
+  const fit = beta(N, 120), sum = (a, n) => a.slice(-n).reduce((s, v) => s + v, 0);
+  const who = [5, 20, 60].map((n) => { const total = sum(gRet, n), rates = (sum(yDif, n) / 10) * fit.ry10, dollar = sum(dRet, n) * fit.dxy; return { n, total, rates, dollar, own: total - rates - dollar }; });
   const ry5 = diffN(ry, 5);
   const broken = now.ry10 > 0 ? ' Ahora el oro sube cuando suben los tipos reales: la relación clásica está rota.' : '';
   return {
-    data: { ry: ry.at(-1)?.v, ry5, be: be.at(-1)?.v, dxy: dxy.at(-1)?.v, dxy5: chg(dxy, 5), betas: { now, prev, year }, corr, betaSeries: series },
+    data: { ry: ry.at(-1)?.v, ry5, be: be.at(-1)?.v, dxy: dxy.at(-1)?.v, dxy5: chg(dxy, 5), betas: { now, prev, year }, corr, betaSeries: series, who, whoR2: fit.r2 },
     reading: `Tipo real 10 años ${num(ry.at(-1)?.v)} % (${sgn(ry5 * 100, 0, ' pb')} en 5 días). El oro se mueve ${sgn(now.ry10, 2, ' %')} por cada +10 pb de tipo real (hace 3 meses ${sgn(prev.ry10, 2, ' %')}) y ${sgn(now.dxy, 2, ' %')} por cada +1 % del dólar.${broken}`,
   };
 }
@@ -115,7 +118,7 @@ async function m5(db) {
   for (let i = t.length - 1; i > 0 && t[i].v < t[i - 1].v; i--) outStreak++;
   return {
     data: { tonnes: t.at(-1).v, d: t.at(-1).d, d1, d5, d20, outStreak, series: t.slice(-250), unavailable: UNAVAILABLE },
-    reading: `GLD guarda ${num(t.at(-1).v, 1)} t: ${sgn(d5, 1, ' t')} en 5 sesiones y ${sgn(d20, 1, ' t')} en 20.${outStreak >= 5 ? ` Lleva ${outStreak} sesiones seguidas de salidas: demanda occidental débil.` : d5 > 1 ? ' Entradas netas: demanda de inversión al alza.' : ''}`,
+    reading: `GLD guarda ${num(t.at(-1).v, 1)} t: ${sgn(d5, 1, ' t')} en 5 sesiones y ${sgn(d20, 1, ' t')} en 20.${outStreak >= 5 ? ` Lleva ${outStreak} sesiones seguidas de salidas: demanda occidental débil.` : d5 > 1 && d20 > 1 ? ' Entradas netas en los dos plazos.' : d5 * d20 < 0 ? ' La semana va al revés que el mes.' : ''}`,
   };
 }
 
@@ -144,7 +147,7 @@ async function m6(db) {
   const next = path[0];
   return {
     data: { curve, s2s10: lastV('T10Y2Y'), s3m10: lastV('T10Y3M'), real: lastV('DFII10'), be: lastV('T10YIE'), tp: lastV('THREEFYTP10'), sofr: lastV('SOFR'), effr: lastV('DFF'), liq: liq.slice(-104), liq4, liq13, path, spreadSeries: s.T10Y2Y.slice(-500), fomcNote: upcoming.length < 3 ? 'Faltan fechas del FOMC del año próximo en config.js' : null },
-    reading: `Curva 2s10s ${sgn(lastV('T10Y2Y') * 100, 0, ' pb')}, ${curveTxt}.${next ? ` Próxima reunión ${next.meeting.slice(8, 10)}/${next.meeting.slice(5, 7)}: el mercado descuenta ${sgn(next.change * 100, 0, ' pb')} (${next.change < 0 ? `${Math.round(next.cutProb)} % de bajada` : `${Math.round(next.hikeProb)} % de subida`}).` : ''}`,
+    reading: `El bono a 10 años paga ${sgn(lastV('T10Y2Y') * 100, 0, ' pb')} sobre el de 2: curva ${curveTxt}.${next ? ` Próxima reunión ${next.meeting.slice(8, 10)}/${next.meeting.slice(5, 7)}: el mercado descuenta ${sgn(next.change * 100, 0, ' pb')} (${next.change < 0 ? `${Math.round(next.cutProb)} % de bajada` : `${Math.round(next.hikeProb)} % de subida`}).` : ''}`,
   };
 }
 
@@ -235,7 +238,7 @@ async function m13(db) {
   const busiest = hourly.filter((h) => h.n > 50).sort((a, b) => b.absMean - a.absMean)[0];
   return {
     data: { monthly, weekday, hourly, range: { p25: p(0.25), p50: p(0.5), p75: p(0.75), p90: p(0.9), today: todayRange, pctile: todayRange == null ? null : (ranges.filter((x) => x <= todayRange).length / ranges.length) * 100 }, corr: { labels: CORR_SET.map((x) => x[1]), m20: matrix(20), m60: matrix(60), m250: matrix(250) }, streak: A.streak(vals(gc.slice(-30))) },
-    reading: `En ${'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ')[month]} el oro subió en el ${num(mm.upPct, 0)} % de los últimos ${mm.n} años (media ${sgn(mm.mean)} %).${busiest ? ` La hora con más movimiento es las ${String(busiest.hour).padStart(2, '0')}:00 UTC.` : ''}`,
+    reading: `En ${'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ')[month]} el oro subió en el ${num(mm.upPct, 0)} % de los últimos ${mm.n} años (media ${sgn(mm.mean)} %).${busiest ? ` La hora con más movimiento es las ${new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date().setUTCHours(busiest.hour, 0))} en Madrid.` : ''}`,
   };
 }
 

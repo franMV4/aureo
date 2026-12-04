@@ -90,7 +90,7 @@ const ROUTES = {
 
 // Analysis modules: one memo per request so a page module can reuse the others without recomputing.
 // bump MOD_V when a module changes the shape of its data, so a deploy never serves the old cached shape
-const MOD_V = 5;
+const MOD_V = 9;
 function moduleRunner(env, ctx) {
   const memo = new Map();
   const c = { env, news: () => cached(ctx, 'news', 300, () => news(ctx, env)) };

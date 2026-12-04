@@ -8,7 +8,9 @@
     "test": "node --test",
     "backfill": "node scripts/backfill.mjs",
     "sync": "node scripts/sync.mjs",
-    "factors": "node scripts/factors-backtest.mjs"
+    "factors": "node scripts/factors-backtest.mjs",
+    "studies": "node scripts/studies.mjs",
+    "repair": "node scripts/repair.mjs"
   },
   "devDependencies": {
     "wrangler": "^4"

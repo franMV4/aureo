@@ -3,7 +3,7 @@
 
 // Yahoo daily series. long = 20 years of history (seasonality, backtest), others 5 years.
 export const YAHOO = [
-  { s: 'GC=F', label: 'Oro fut.', g: 'metal', long: true },
+  { s: 'GC=F', label: 'Oro (futuro)', g: 'metal', long: true },
   { s: 'SI=F', label: 'Plata', g: 'metal' },
   { s: 'HG=F', label: 'Cobre', g: 'metal' },
   { s: 'PL=F', label: 'Platino', g: 'metal' },
