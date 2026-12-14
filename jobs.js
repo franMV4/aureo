@@ -3,8 +3,6 @@ import { YAHOO, FRED, RELEASES } from './config.js';
 import * as src from './sources.js';
 import * as st from './store.js';
 import * as A from './analytics.js';
-import { tradeR } from './levels.js';
-import { session } from './pages.js';
 
 const fmt = (v, d = 1) => (v == null || !isFinite(v) ? null : String(Math.round(v * 10 ** d) / 10 ** d));
 
@@ -99,27 +97,6 @@ export const JOBS = {
   async cot(env) {
     for (const m of src.COT_MARKETS) await st.upsertCot(env.DB, m.id, await src.cotHistory(m, 3));
   },
-  async journal(env) {
-    const open = (await env.DB.prepare('SELECT id, d, created, bias, levels FROM journal WHERE hit IS NULL AND d < ?').bind(st.iso()).all()).results;
-    const bars15 = open.length ? await src.yahooBars('GC=F', '5d', '15m').catch(() => []) : [];
-    for (const j of open) {
-      // the plan as a trade, in R, on the 15-minute bars of its session (only while Yahoo still has them: 5 days)
-      let lv = {};
-      try { lv = JSON.parse(j.levels || '{}'); } catch { /* old free-text plan */ }
-      const key = j.created ? session(j.created).date : null;
-      const own = key ? bars15.filter((b) => b.t * 1000 >= j.created && session(b.t * 1000).date === key) : [];
-      if (own.length && lv.entry != null) {
-        lv.trade = tradeR({ bias: j.bias, entry: lv.entry, invalid: lv.invalid, basis: lv.basis ?? 0, bars: own });
-        await env.DB.prepare('UPDATE journal SET levels = ? WHERE id = ?').bind(JSON.stringify(lv), j.id).run();
-      }
-      const bars = (await env.DB.prepare('SELECT d, v, o, h, l FROM obs WHERE series = ? AND d <= ? ORDER BY d DESC LIMIT 16').bind('y:GC=F', j.d).all()).results.reverse();
-      const day = bars.at(-1);
-      if (!day || day.d !== j.d || day.o == null) continue;
-      const atr = A.atr(bars.slice(0, -1).map((b) => ({ h: b.h, l: b.l, c: b.v })), 14), move = day.v - day.o, k = 0.25 * atr;
-      const hit = j.bias > 0 ? move > k : j.bias < 0 ? -move > k : Math.abs(move) <= k;
-      await env.DB.prepare('UPDATE journal SET hit = ? WHERE id = ?').bind(hit ? 1 : 0, j.id).run();
-    }
-  },
 };
 
 // Jobs that need the analysis modules (alerts) are passed `mod(id)` by the worker.
@@ -151,10 +128,10 @@ export const DERIVED = {
 // minutes between runs; cot only matters around the Friday release
 export const QUOTES_PER_RUN = 18;
 // outbound requests each job makes (worst case); the dispatcher keeps every run under the plan's limit
-export const COST = { quotes: QUOTES_PER_RUN, bars: 1, moves: 0, alerts: 2, calendar: 1, fred: 24, cot: 10, gld: 1, journal: 1 };
+export const COST = { quotes: QUOTES_PER_RUN, bars: 1, moves: 0, alerts: 2, calendar: 1, fred: 24, cot: 10, gld: 1 };
 export const BUDGET = 45; // free Workers plan: 50 subrequests per invocation
 
-export const SCHEDULE = { quotes: 15, bars: 15, moves: 15, alerts: 15, calendar: 60, fred: 60, cot: 60, gld: 360, journal: 360 };
+export const SCHEDULE = { quotes: 15, bars: 15, moves: 15, alerts: 15, calendar: 60, fred: 60, cot: 60, gld: 360 };
 export const isDue = (name, lastRun, now = Date.now()) => {
   if (name === 'cot' && ![5, 6, 1].includes(new Date(now).getUTCDay())) return false;
   return !lastRun || now - lastRun >= SCHEDULE[name] * 6e4 - 30e3;

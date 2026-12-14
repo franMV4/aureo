@@ -101,7 +101,7 @@ function moduleRunner(env, ctx) {
   return c.get;
 }
 
-// Writes (journal, levels, manual jobs) need Cloudflare Access in production, or WRITE_OPEN=1 locally.
+// Writes (levels, manual jobs) need Cloudflare Access in production, or WRITE_OPEN=1 locally.
 const canWrite = (req, env) => env.WRITE_OPEN === '1' || !!req.headers.get('Cf-Access-Authenticated-User-Email');
 
 // Runs due jobs, most overdue first, without passing the plan's outbound-request budget per invocation.
@@ -172,19 +172,6 @@ async function api(req, env, ctx, pathname) {
   if (req.method === 'POST' || req.method === 'DELETE') {
     if (!canWrite(req, env)) return json({ ok: false, error: 'Solo con Cloudflare Access' }, 403);
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
-    if (pathname === '/api/journal' && req.method === 'POST') {
-      const bias = Math.sign(Number(body.bias) || 0);
-      const num = (v) => (v === '' || v == null || !isFinite(Number(v)) ? null : Number(v));
-      const note = String(body.note ?? '').slice(0, 2000), levels = JSON.stringify({ entry: num(body.entry), invalid: num(body.invalid), basis: num(body.basis) ?? 0 });
-      await env.DB.prepare('INSERT INTO journal (d, created, bias, levels, note) VALUES (?, ?, ?, ?, ?)').bind(iso(), Date.now(), bias, levels, note).run();
-      return json({ ok: true });
-    }
-    const jh = pathname.match(/^\/api\/journal\/(\d+)$/);
-    if (jh && req.method === 'POST') {
-      const hit = body.hit === 1 || body.hit === 0 ? body.hit : null;
-      await env.DB.prepare('UPDATE journal SET hit = ? WHERE id = ?').bind(hit, Number(jh[1])).run();
-      return json({ ok: true });
-    }
     if (pathname === '/api/levels' && req.method === 'POST') {
       const price = Number(body.price);
       if (!isFinite(price) || price <= 0) return json({ ok: false, error: 'Precio no válido' }, 400);

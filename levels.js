@@ -112,22 +112,3 @@ export function scenarios({ price, levels, atr, sigma, dayLeft }) {
   const up = make(1, above), down = make(-1, below);
   return { up, down, range: up && down ? { lo: down.trigger, hi: up.trigger, width: up.trigger - down.trigger } : null, sigmaLeft: sT };
 }
-
-// A journal plan judged as a trade on 15-minute futures bars from the moment it was written.
-// entry/invalid are spot prices; basis (futures - spot when saved) moves them onto the bars.
-// Fills at the entry when a bar trades through it; then the stop (-1 R) or +2 R, whichever comes first
-// (both in one bar counts as the stop); still open at the end of the session: closed at the last price.
-export function tradeR({ bias, entry, invalid, basis = 0, bars }) {
-  if (!bias || entry == null || invalid == null || (entry - invalid) * bias <= 0) return null;
-  const E = entry + basis, I = invalid + basis, risk = Math.abs(E - I), T = E + bias * 2 * risk;
-  let i = bars.findIndex((b) => b.l <= E && b.h >= E);
-  if (i < 0) return { entered: false };
-  let best = 0;
-  for (; i < bars.length; i++) {
-    const b = bars[i];
-    if (bias > 0 ? b.l <= I : b.h >= I) return { entered: true, r: -1, hit1: best >= 1 };
-    best = Math.max(best, ((bias > 0 ? b.h : b.l) - E) * bias / risk);
-    if (best >= 2) return { entered: true, r: 2, hit1: true };
-  }
-  return { entered: true, r: ((bars.at(-1).c - E) * bias) / risk, hit1: best >= 1 };
-}

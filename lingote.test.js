@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ema, rsi, garch, garchHorizon, hmm, touchProb, phi, riskStats, drawdowns, ar1Test, fanCheck, garchSigmaAt } from './quant.js';
 import { upto, scoreFactors, hitStats, isSignal } from './factors.js';
-import { swings, clusterSwings, mergeLevels, dayLevels, scenarios, levelStats, tradeR } from './levels.js';
+import { swings, clusterSwings, mergeLevels, dayLevels, scenarios, levelStats } from './levels.js';
 
 // deterministic pseudo-random normal
 function rng(seed = 1) {
@@ -139,21 +139,6 @@ test('GJR: when rises lift volatility more than falls (gold-like), gamma comes o
   for (let i = 0; i < 5000; i++) { const e = Math.sqrt(s2) * n(); r.push(e); s2 = 0.05 + (e > 0 ? 0.12 : 0.02) * e * e + 0.88 * s2; }
   const gj = garch(r, { gjr: true });
   assert.ok(gj.g < -0.03, `gamma ${gj.g}`);
-});
-
-test('journal plan judged in R on 15-minute bars', () => {
-  const b = (l, h, c) => ({ l, h, c });
-  // long 100, stop 98 (risk 2): fills, reaches +1 R, then the stop
-  assert.deepEqual(tradeR({ bias: 1, entry: 100, invalid: 98, bars: [b(101, 102, 101), b(99.5, 100.5, 100), b(100, 102.5, 102), b(97, 101, 97.5)] }), { entered: true, r: -1, hit1: true });
-  // short with basis: spot 100/102 -> futures 110/112; reaches +2 R (106)
-  assert.deepEqual(tradeR({ bias: -1, entry: 100, invalid: 102, basis: 10, bars: [b(109, 111, 110), b(105.5, 110, 106)] }), { entered: true, r: 2, hit1: true });
-  // never trades at the entry
-  assert.deepEqual(tradeR({ bias: 1, entry: 90, invalid: 88, bars: [b(95, 96, 95)] }), { entered: false });
-  // open at the close: R from the last price
-  assert.equal(tradeR({ bias: 1, entry: 100, invalid: 98, bars: [b(99, 101, 101)] }).r, 0.5);
-  // stop on the wrong side or neutral bias: nothing to judge
-  assert.equal(tradeR({ bias: 1, entry: 100, invalid: 101, bars: [] }), null);
-  assert.equal(tradeR({ bias: 0, entry: 100, invalid: 98, bars: [] }), null);
 });
 
 test('daily bars land on their trading date across clock changes and on Sunday evening', () => {

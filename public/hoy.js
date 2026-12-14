@@ -258,12 +258,7 @@ function pageToday(view) {
 
   // ---------- my plan: a checker that answers as you type ----------
   const local = () => { const p = store.get('plan', null); return p?.d === dayKey(Date.now()) ? p : null; };
-  function readPlan(d) {
-    let p = null;
-    if (d.plan) try { p = { ...JSON.parse(d.plan.levels || '{}'), bias: d.plan.bias, note: d.plan.note }; } catch { /* old row */ }
-    const l = local();
-    return p ? { ...p, target: l?.target ?? null } : l ?? {};
-  }
+  const readPlan = () => local() ?? {};
   const F = (k) => $(`#t-form [name=${k}]`), g = (k) => num(F(k)?.value);
   let bias = 0;
   function planForm(d) {

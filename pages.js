@@ -1,4 +1,4 @@
-// Lingote modules: the daily plan (today), gold quant (quant), markets, asset sheets, candles and journal.
+// Lingote modules: the daily plan (today), gold quant (quant), markets, asset sheets and candles.
 // Built on the MarketDesk store and modules; registered in worker.js next to m1..m15.
 import { YAHOO } from './config.js';
 import * as A from './analytics.js';
@@ -159,7 +159,6 @@ async function today(db, c) {
   const hi = todayBars.length ? Math.max(...todayBars.map((b) => b.h)) : null, lo = todayBars.length ? Math.min(...todayBars.map((b) => b.l)) : null;
   const prevClose = daily.at(-1).v;
 
-  const plan = await db.prepare('SELECT id, d, bias, levels, note, hit FROM journal WHERE d = ? ORDER BY id DESC LIMIT 1').bind(iso()).first();
   const cur = closed ? null : SESSIONS.find(([, a, b]) => now >= ses.start + a * 36e5 && now < ses.start + b * 36e5)?.[0] ?? null;
 
   const used = hi != null ? (hi - lo) / atr : null, hh = Math.min(HOURS - 1, Math.max(1, Math.round(hour)));
@@ -179,7 +178,7 @@ async function today(db, c) {
       scenarios: { up: upS, down: downS, range: sc.range && { lo: conv(sc.range.lo), hi: conv(sc.range.hi), width: sc.range.width }, sigmaLeft: sc.sigmaLeft },
       risk: { atr, sigma, volSrc, garchAnn: q.data.garch.nextAnn, volPct: q.data.volPct, gvz: q.data.gvz, gvzPct: q.data.gvzPct, regime: q.data.hmm.states[q.data.hmm.current], var95: (q.data.risk.y4.var95 / 100) * price, es95: (q.data.risk.y4.es95 / 100) * price },
       bars: bars.map((b) => ({ t: b.t, o: conv(b.o), h: conv(b.h), l: conv(b.l), c: conv(b.c) })),
-      events, nextRed, news: news.items.slice(0, 6), plan,
+      events, nextRed, news: news.items.slice(0, 6),
     },
     reading: fac ? `Balanza ${fac.total > 0 ? '+' : ''}${fac.total} de ±${fac.max}.` : 'Sin datos suficientes.',
   };
@@ -290,29 +289,6 @@ export async function candles(db, sym, tf) {
   };
 }
 
-// ---------- journal ----------
-async function journal(db) {
-  const rows = (await db.prepare('SELECT id, d, created, bias, levels, note, hit FROM journal ORDER BY d DESC, id DESC LIMIT 250').all()).results
-    .map((j) => { let lv = {}; try { lv = JSON.parse(j.levels || '{}'); } catch { lv = { text: j.levels }; } return { ...j, entry: lv.entry ?? null, invalid: lv.invalid ?? null, levelsText: lv.text ?? null, trade: lv.trade ?? null }; });
-  const done = rows.filter((j) => j.hit != null);
-  const rate = (a) => (a.length ? { n: a.length, pct: (a.filter((j) => j.hit).length / a.length) * 100 } : null);
-  const WD = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-  return {
-    data: {
-      rows: rows.slice(0, 120),
-      all: rate(done), last20: rate(done.slice(0, 20)),
-      byBias: [[1, 'Comprador'], [-1, 'Vendedor'], [0, 'Neutral']].map(([b, label]) => ({ label, ...rate(done.filter((j) => j.bias === b)) })),
-      byWeekday: [1, 2, 3, 4, 5].map((w) => ({ label: WD[w], ...rate(done.filter((j) => new Date(j.d + 'T12:00:00Z').getUTCDay() === w)) })),
-      trades: (() => {
-        const t = rows.filter((j) => j.trade), on = t.filter((j) => j.trade.entered);
-        return { judged: t.length, entered: on.length, avgR: on.length ? on.reduce((s, j) => s + j.trade.r, 0) / on.length : null, totalR: on.reduce((s, j) => s + j.trade.r, 0), hit1: on.length ? (on.filter((j) => j.trade.hit1).length / on.length) * 100 : null };
-      })(),
-    },
-    reading: done.length ? `Has acertado ${Math.round(rate(done).pct)} % de ${done.length} planes evaluados.` : 'Apunta tu plan cada mañana; aquí verás cuándo aciertas.',
-  };
-}
-
-
 // ---------- vq: variación cuantitativa = who is moving gold today: dollar, rates or gold itself ----------
 async function vq(db, c) {
   const [g, d, z, q] = await Promise.all(['GC=F', 'DX-Y.NYB', 'ZN=F'].map((x) => yahooBars(x, '60d', '15m')).concat(c.get('quant')));
@@ -353,5 +329,5 @@ async function ses(db) {
   return { data: st, reading: `Tres horas, las de ${top.map((x) => `${x}:00`).join(', ').replace(/, ([^,]*)$/, ' y $1')}, reúnen el ${Math.round(top.reduce((a, i) => a + h[i], 0))} % del movimiento del día.` };
 }
 
-export const PAGES = { quant, today, markets, journal, vq, prec, ses };
-export const PAGES_TTL = { quant: 21600, today: 60, markets: 300, journal: 10, vq: 60, prec: 21600, ses: 3600 };
+export const PAGES = { quant, today, markets, vq, prec, ses };
+export const PAGES_TTL = { quant: 21600, today: 60, markets: 300, vq: 60, prec: 21600, ses: 3600 };
