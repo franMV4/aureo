@@ -138,6 +138,7 @@ async function runJobs(env, ctx, only) {
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
+const FX_METHODS = new Set(['login', 'get-my-accounts', 'get-history', 'get-open-trades', 'get-data-daily']);
 async function api(req, env, ctx, pathname) {
   const m = pathname.match(/^\/api\/m\/([a-z0-9]+)$/);
   if (m && Object.hasOwn(MODULES, m[1])) {
@@ -158,6 +159,15 @@ async function api(req, env, ctx, pathname) {
   if (pathname === '/api/health') {
     const rows = (await env.DB.prepare('SELECT source, ok_at, err_at, err, fails FROM source_health ORDER BY source').all()).results;
     return json({ ok: true, data: rows });
+  }
+  // Mi cuenta: pass-through to the Myfxbook API (it sends no CORS headers). Credentials live only in the
+  // visitor's browser; nothing is stored or logged here. ponytail: raw text, no parsing (10 ms CPU limit).
+  if (pathname === '/api/fx' && req.method === 'POST') {
+    const b = await req.json().catch(() => ({}));
+    if (!FX_METHODS.has(b.m)) return json({ ok: false, error: 'Método no válido' }, 400);
+    const q = new URLSearchParams(Object.entries(b.p ?? {}).map(([k, v]) => [k, String(v)]));
+    const r = await fetch(`https://www.myfxbook.com/api/${b.m}.json?${q}`, { headers: { accept: 'application/json' } });
+    return new Response(await r.text(), { status: r.ok ? 200 : 502, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
   }
   if (req.method === 'POST' || req.method === 'DELETE') {
     if (!canWrite(req, env)) return json({ ok: false, error: 'Solo con Cloudflare Access' }, 403);

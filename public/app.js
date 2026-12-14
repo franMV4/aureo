@@ -246,10 +246,11 @@ const ROUTES = [
   ['/mercados', 'Mercados', (v) => pageMarkets(v), 'squares-four'],
   ['/agenda', 'Agenda', (v) => pageAgenda(v), 'calendar-blank'],
   ['/diario', 'Diario', (v) => pageJournal(v), 'notebook'],
+  ['/cuenta', 'Cuenta', (v) => pageAccount(v), 'wallet'],
   ['/metodo', 'Método', (v) => pageMethod(v), 'book-open-text'],
 ];
 $('#nav').innerHTML = ROUTES.map(([p, l]) => `<a href="${p}">${l}</a>`).join('');
-$('#tabbar').innerHTML = ROUTES.slice(0, 5).map(([p, l, , i]) => `<a href="${p}">${ic(i)}${l}</a>`).join('');
+$('#tabbar').innerHTML = ROUTES.slice(0, 6).map(([p, l, , i]) => `<a href="${p}">${ic(i)}${l}</a>`).join('');
 const setTopPrice = (price, d1) => ($('#tp').innerHTML = `${nf(price, 1)} $<small class="${dir(d1)}">${pc(d1)}</small>`);
 const here = () => location.pathname.slice(BASE.length).replace(/\/+$/, '') || '/';
 

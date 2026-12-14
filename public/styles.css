@@ -325,7 +325,7 @@ table { border-collapse: collapse; width: 100%; }
   .barra { padding-top: 8px; } .barra .ancho { height: calc(var(--barra) - 8px); border-radius: 20px; padding-inline: 14px 8px; }
   .nav { display: none; } .icono.solo-movil { display: grid; }
   .barra .age { display: inline-flex; }
-  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; inset: auto 10px calc(10px + env(safe-area-inset-bottom)); z-index: 30; padding: 6px; border-radius: 26px; }
+  .tabbar { display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; inset: auto 10px calc(10px + env(safe-area-inset-bottom)); z-index: 30; padding: 6px; border-radius: 26px; }
   .tabbar a { display: grid; justify-items: center; gap: 2px; padding: 6px 0 5px; border-radius: 20px; font-size: 0.75rem; font-weight: 550; color: var(--tinta-2); text-decoration: none; }
   .tabbar .ic { font-size: 1.25rem; }
   .tabbar a[aria-current='page'] { color: var(--tinta); background: #ffffff1c; box-shadow: inset 0 0 0 1px #ffffff24; } .tabbar a[aria-current='page'] .ic { color: var(--oro); }
@@ -351,3 +351,7 @@ table { border-collapse: collapse; width: 100%; }
 }
 @media (max-width: 350px) { .barra-d { gap: 2px; } .barra .ancho { gap: 4px; } .barra .tp { font-size: 0.9375rem; } .brand { gap: 6px; font-size: 1.125rem; } .tbl th, .tbl td { padding-right: 5px; } .tbl { font-size: 0.875rem; } .tbl .sub { font-size: 0.75rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Cuenta */
+.pasos { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
+.pasos a { color: var(--mio); }
