@@ -355,3 +355,13 @@ table { border-collapse: collapse; width: 100%; }
 /* Cuenta */
 .pasos { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
 .pasos a { color: var(--mio); }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-w { font-size: 0.75rem; color: var(--tinta-2); text-align: center; padding-bottom: 2px; }
+.cal-d { min-height: 68px; padding: 8px; border-radius: 12px; border: 1px solid var(--linea); display: flex; flex-direction: column; justify-content: space-between; gap: 4px; font-variant-numeric: tabular-nums; }
+.cal-d span { font-size: 0.8125rem; color: var(--tinta-2); }
+.cal-d b { font-size: 0.875rem; font-weight: 650; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-d.gana { border-color: color-mix(in srgb, var(--up) 45%, transparent); } .cal-d.pierde { border-color: color-mix(in srgb, var(--down) 45%, transparent); }
+.cal-d.gana b, .cal-d.pierde b { color: var(--tinta); }
+.cal-d.hoy { box-shadow: inset 0 0 0 2px var(--mio); }
+.cal-d i { font-style: normal; } .cal-d .s { display: none; }
+@media (max-width: 640px) { .cal { gap: 4px; } .cal-d { min-height: 52px; padding: 5px; border-radius: 9px; } .cal-d b { font-size: 0.6875rem; text-align: left; text-overflow: clip; } .cal-d .l { display: none; } .cal-d .s { display: inline; } .cal-d span { font-size: 0.6875rem; } }

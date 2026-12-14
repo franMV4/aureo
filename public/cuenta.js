@@ -111,6 +111,7 @@ function pageAccount(view) {
   if (!store.get('fx.cred')) return accountConnect(view);
   view.innerHTML = cabeza('Cuenta', '<p id="c-read">Cargando tu cuenta…</p>', '<div class="keyrow" id="c-acts"></div>')
     + tramo(panel('c-res', 'Resumen'))
+    + tramo(panel('c-cal', 'Calendario', '<span class="keyrow"><button class="key sm" type="button" data-cal="-1" aria-label="Mes anterior">‹</button><button class="key sm" type="button" data-cal="1" aria-label="Mes siguiente">›</button></span>'))
     + tramo(`<div class="grid">${panel('c-cur', 'Balance día a día', '', 'c12', '<div class="chart" id="c-curc"></div>')}${panel('c-ddc', 'Resultado de cada día', '', 'c12', '<div class="chart short" id="c-dayc"></div>')}</div>`, 'Curva')
     + tramo(panel('c-mes', 'Rentabilidad por mes', '', 'c12', undefined, 'Cada mes encadena el resultado de cada día sobre el balance con el que empezó ese día, así los ingresos y retiradas no cuentan como ganancia.'), 'Meses')
     + tramo(panel('c-ops', 'Tus operaciones', '', 'c12', undefined, 'Resultado neto: beneficio más swap más comisión. Esperanza = lo que deja de media cada operación. Factor de beneficio = lo ganado entre lo perdido; por encima de 1 ganas dinero.'), 'Operaciones')
@@ -136,6 +137,8 @@ function pageAccount(view) {
   acts();
   view.addEventListener('click', (e) => {
     if (e.target.id === 'c-upd') load(true);
+    const b = e.target.closest('[data-cal]');
+    if (b && fxCal.months.length) { fxCal.i = Math.max(0, Math.min(fxCal.months.length - 1, fxCal.i + +b.dataset.cal)); accountCal(); }
     if (e.target.id === 'c-out' && confirm('¿Borrar tu acceso a Myfxbook y los datos guardados en este dispositivo?')) { ['cred', 'sess', 'cache', 'acc'].forEach((k) => localStorage.removeItem('lg.fx.' + k)); render(); }
   });
   view.addEventListener('change', (e) => { if (e.target.id === 'c-acc') { store.set('fx.acc', +e.target.value); load(true); } });
@@ -165,12 +168,37 @@ function accountConnect(view) {
   });
 }
 
+// ---------- calendar: one month at a time, each day green or red with its closed result ----------
+const fxCal = { days: new Map(), months: [], i: -1, cur: 'USD' };
+function accountCal() {
+  const el = document.getElementById('c-cal');
+  if (!el) return;
+  const { months, i, cur } = fxCal, ym = months[i] ?? new Date().toISOString().slice(0, 7), [y, m] = ym.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1, 1)), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (first.getUTCDay() + 6) % 7, today = dayKey(Date.now());
+  const cells = [...Array(n).keys()].map((k) => { const d = `${ym}-${String(k + 1).padStart(2, '0')}`; return { d, k: k + 1, x: fxCal.days.get(d) }; });
+  const traded = cells.filter((c) => c.x?.profit), tot = traded.reduce((a, c) => a + c.x.profit, 0), mx = Math.max(1, ...traded.map((c) => Math.abs(c.x.profit)));
+  const won = traded.filter((c) => c.x.profit > 0).length;
+  $('.panel-h h2', el).textContent = `${cap(new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(first))}`;
+  $$('[data-cal]', el).forEach((b) => (b.disabled = b.dataset.cal < 0 ? i <= 0 : i >= months.length - 1));
+  fill('c-cal', `<p class="reading">${traded.length ? `Total del mes <b class="${dir(tot)}">${sgn(tot, 2)} ${cur}</b> · ${won} días en verde y ${traded.length - won} en rojo.` : 'Sin operaciones cerradas este mes.'}</p>
+    <div class="cal" role="grid" aria-label="Resultado por día">${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((w) => `<span class="cal-w" role="columnheader">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${cells.map((c) => {
+      const p = c.x?.profit;
+      return `<div class="cal-d${p ? (p > 0 ? ' gana' : ' pierde') : ''}${c.d === today ? ' hoy' : ''}" role="gridcell" style="${p ? heatBg(p, mx) : ''}"${p ? ` title="${c.d}: ${sgn(p, 2)} ${cur} (${pc(c.x.ret)})"` : ''}><span>${c.k}</span>${p ? `<b class="${dir(p)}"><i class="l">${sgn(p, Math.abs(p) >= 1000 ? 0 : 2)}</i><i class="s">${Math.abs(p) >= 1000 ? sgn(p / 1000, 1) + 'k' : sgn(p, 0)}</i></b>` : ''}</div>`;
+    }).join('')}</div>`);
+}
+
 function accountDraw(c) {
   const acc = c.accounts.find((a) => a.id === c.id) ?? c.accounts[0], s = fxStats(c.history, c.daily), T = s.tr, cur = acc.currency || 'USD';
   const money = (v, d = 2) => (v == null || !isFinite(v) ? '—' : `${sgn(v, d)} ${cur}`), plain = (v) => (v == null ? '—' : `${nf(v, 2)} ${cur}`);
   const dur = (m) => (m == null ? '—' : m < 60 ? `${nf(m, 0)} min` : m < 2880 ? `${nf(m / 60, 1)} h` : `${nf(m / 1440, 1)} días`);
   const side = (a) => (a === 'Buy' ? 'Compra' : a === 'Sell' ? 'Venta' : esc(a));
   $('#c-read').innerHTML = `<b>${esc(acc.name)}</b>${acc.server?.name ? ` · ${esc(acc.server.name)}` : ''}${acc.demo ? ' · demo' : ''}. ${T.n ? `En las ${T.n} operaciones que da Myfxbook ganas el ${nf(T.winRate, 0)} % de las veces y cada una deja de media <b class="${dir(T.exp)}">${money(T.exp)}</b>.` : 'Todavía no hay operaciones cerradas.'} Myfxbook actualizó ${esc(acc.lastUpdateDate ?? '—')}; datos de ${ago(c.t)}.`;
+  // every month from the first day Myfxbook has to this one, so empty months can be paged through too
+  const months = [], end = dayKey(Date.now()).slice(0, 7);
+  for (let ym = s.days[0]?.d.slice(0, 7) ?? end; ym <= end; ym = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5), 1)).toISOString().slice(0, 7)) months.push(ym);
+  if (fxCal.months.join() !== months.join()) fxCal.i = months.length - 1;
+  Object.assign(fxCal, { days: new Map(s.days.map((x) => [x.d, x])), months, cur });
+  accountCal();
   fill('c-res', `<div class="ros">${ro('Balance', plain(+acc.balance))}${ro('Equidad', plain(+acc.equity), acc.equityPercent != null ? `${nf(+acc.equityPercent, 1)} % del balance` : '')}${ro('Ganancia', pc(+acc.gain), 'rentabilidad sin contar ingresos', dir(+acc.gain))}${ro('Beneficio', money(+acc.profit), '', dir(+acc.profit))}${ro('Mayor caída', `${nf(+acc.drawdown, 1)} %`, s.ddAt ? `sobre balance ${nf(s.ddBal, 1)} %, ${dLabelY(s.ddAt)}` : 'según Myfxbook')}${ro('Mes', acc.monthly == null ? '—' : pc(+acc.monthly), 'media mensual', dir(+acc.monthly))}${ro('Ingresado', plain(+acc.deposits), `retirado ${plain(+acc.withdrawals)}`)}${ro('Días en verde', s.greenDays == null ? '—' : `${nf(s.greenDays, 0)} %`, 'de los días con operaciones')}</div>`);
 
   if (s.days.length > 1) {
