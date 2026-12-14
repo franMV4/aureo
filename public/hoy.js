@@ -270,7 +270,7 @@ function pageToday(view) {
     const c = store.get('calc', { cap: 10000, risk: 1, lot: 100 }), v = (x, dd = 1) => (x ? nf(x, dd) : '');
     bias = plan.bias ?? 0;
     const inp = (k, l, val, ph = '') => `<label class="field">${l}<input name="${k}" inputmode="decimal" autocomplete="off" value="${val}" placeholder="${ph}"></label>`;
-    $('#t-plan').innerHTML = `<div class="panel-h"><h3>Mi plan</h3></div>${help('Escribe entrada e invalidación y la página hace las cuentas al momento: cuánto pagas si sale bien, cuánto cuesta llegar hoy a la entrada, qué saldría solo por azar y qué tamaño corresponde a tu riesgo. Al guardarlo aparece en azul en el mapa y por la noche se evalúa solo en el Diario.')}
+    $('#t-plan').innerHTML = `<div class="panel-h"><h3>Mi plan</h3></div>${help('Escribe entrada e invalidación y la página hace las cuentas al momento: cuánto pagas si sale bien, cuánto cuesta llegar hoy a la entrada, qué saldría solo por azar y qué tamaño corresponde a tu riesgo. Al guardarlo aparece en azul en el mapa; se guarda solo en este navegador.')}
       <form id="t-form"><div class="campos">${inp('entry', 'Entrada', v(plan.entry), nf(d.price, 0))}${inp('invalid', 'Invalidación', v(plan.invalid))}${inp('target', 'Objetivo', v(plan.target))}${inp('cap', 'Capital (€)', v(c.cap, 0))}${inp('risk', 'Riesgo (%)', String(c.risk ?? 1).replace('.', ','))}${inp('lot', 'Onzas por lote', v(c.lot || 100, 0))}</div>
       <div id="t-check" aria-live="polite"></div>
       <div class="keyrow" role="group" aria-label="Sesgo del día" style="margin-top:20px">${[[1, 'Comprador'], [0, 'Neutral'], [-1, 'Vendedor']].map(([b, l]) => `<button class="key sm" type="button" data-b="${b}">${l}</button>`).join('')}</div>
@@ -304,17 +304,13 @@ function pageToday(view) {
     out.innerHTML = `<div class="fallo" style="grid-template-columns:1fr 1fr">${ro('Llega hoy a la entrada', sEnd ? `${nf(pE, 0)} %` : '—', `está a ${nf(Math.abs(E - d.price), 0)} $`)}${rr ? ro('Ganas por cada 1', nf(rr, 1), `${nf(Math.abs(T - E), 0)} $ frente a ${nf(stop, 0)} $`) : ro('Arriesgas', `${nf(stop, 0)} $`, `por onza, ${nf(at, 2)} ATR`)}${rr ? ro('Tienes que acertar', `${nf(pW, 0)} %`, 'es lo que da el azar; tu idea debe mejorarlo') : ro('Objetivo', '—', 'añádelo para ver cuánto tienes que acertar')}${oz ? ro('Tamaño', `${nf(oz / C.lot, 2)} lotes`, `${nf(oz, 1)} oz, arriesgas ${nf(eur, 0)} €`) : ro('Tamaño', '—', d.eurusd ? 'pon capital y riesgo' : 'ahora no llega el cambio euro-dólar')}</div>
       <ul class="avisos">${W.map((w) => (w ? `<li>${esc(w)}</li>` : '<li class="bien">Nada que avisar: el stop respira y no hay datos ni niveles en medio.</li>')).join('')}</ul>`;
   }
-  async function save(e) {
+  function save(e) {
     e.preventDefault();
-    const btn = $('#t-form [type=submit]'), msg = $('#t-msg'), p = { entry: g('entry'), invalid: g('invalid'), target: g('target'), bias, note: F('note').value };
-    const say = (t, bad) => { msg.className = bad ? 'status caut' : 'status'; msg.textContent = t; };
-    btn.disabled = true;
+    const p = { entry: g('entry'), invalid: g('invalid'), target: g('target'), bias, note: F('note').value };
     store.set('plan', { d: dayKey(Date.now()), ...p });
     plan = p;
-    // ponytail: the target lives only in this browser; the server scores entry and stop at +2 R
-    try { await post('/api/journal', { ...p, basis: D.basis ?? 0 }); say(`Guardado a las ${fTime.format(Date.now())}. Esta noche se evalúa en el Diario.`); }
-    catch (err) { say(err.status === 403 ? 'Guardado solo en este navegador: el Diario necesita tu acceso de Cloudflare.' : `Guardado en este navegador, pero no en el Diario: ${err.message}.`, true); }
-    btn.disabled = false;
+    $('#t-msg').className = 'status';
+    $('#t-msg').textContent = `Guardado en este navegador a las ${fTime.format(Date.now())}.`;
   }
   $('#t-scn').addEventListener('click', (e) => {
     const b = e.target.closest('[data-usar]');

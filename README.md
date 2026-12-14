@@ -9,7 +9,7 @@ Plan del día para operar oro (XAU/USD) con el resto de mercados como contexto. 
 | Mercados | Mapa de calor por periodos, momentum frente a volatilidad, correlaciones; buscador de cualquier ticker |
 | `/a/TICKER` | Ficha de cualquier activo de Yahoo (acciones, cripto, futuros) |
 | Agenda | Semana en hora de Madrid con lo que suele mover el oro cada dato |
-| Diario | Tus planes, acierto por sesgo y por día de la semana |
+| Cuenta | Tu cuenta de MetaTrader 5 a través de Myfxbook |
 | Método | Cómo se calcula todo y el backtest de cada factor |
 
 ## Arrancar en local
@@ -42,7 +42,7 @@ Después, Cloudflare Access con tu email: sin él no se puede guardar el plan ni
 
 ## Dónde está cada cosa
 
-- `public/`: `app.js` (piezas comunes, Mercados, ficha, Agenda, Diario y Método), `hoy.js`, `oro.js`, `styles.css` y lightweight-charts en local. El sistema visual está en [DESIGN.md](DESIGN.md).
+- `public/`: `app.js` (piezas comunes, Mercados, ficha, Agenda y Método), `hoy.js`, `oro.js`, `cuenta.js`, `styles.css` y lightweight-charts en local. El sistema visual está en [DESIGN.md](DESIGN.md).
 - `pages.js` y `modules.js`: datos de cada página. Si cambia su forma, sube `MOD_V` en `worker.js`.
 - `levels.js`, `factors.js`, `quant.js`, `vq.js`: niveles y escenarios, balanza, volatilidad y reparto del movimiento.
 - `studies.js`, `precedents.js`, `parte.js`: estudios por horas, días parecidos y el texto del parte.

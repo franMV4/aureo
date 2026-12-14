@@ -1,5 +1,5 @@
 'use strict';
-// Aureo front: helpers, SVG charts, router and the pages around gold (Mercados, Agenda, Diario, Método).
+// Aureo front: helpers, SVG charts, router and the pages around gold (Mercados, Agenda, Método).
 // Hoy lives in hoy.js and the Oro chapters in oro.js; the three share this global scope. Colours are the
 // tokens of styles.css, so the colour-blind palette repaints everything.
 
@@ -245,12 +245,11 @@ const ROUTES = [
   ['/oro', 'Oro', (v) => pageGold(v), 'chart-line-up'],
   ['/mercados', 'Mercados', (v) => pageMarkets(v), 'squares-four'],
   ['/agenda', 'Agenda', (v) => pageAgenda(v), 'calendar-blank'],
-  ['/diario', 'Diario', (v) => pageJournal(v), 'notebook'],
   ['/cuenta', 'Cuenta', (v) => pageAccount(v), 'wallet'],
   ['/metodo', 'Método', (v) => pageMethod(v), 'book-open-text'],
 ];
 $('#nav').innerHTML = ROUTES.map(([p, l]) => `<a href="${p}">${l}</a>`).join('');
-$('#tabbar').innerHTML = ROUTES.slice(0, 6).map(([p, l, , i]) => `<a href="${p}">${ic(i)}${l}</a>`).join('');
+$('#tabbar').innerHTML = ROUTES.slice(0, 5).map(([p, l, , i]) => `<a href="${p}">${ic(i)}${l}</a>`).join('');
 const setTopPrice = (price, d1) => ($('#tp').innerHTML = `${nf(price, 1)} $<small class="${dir(d1)}">${pc(d1)}</small>`);
 const here = () => location.pathname.slice(BASE.length).replace(/\/+$/, '') || '/';
 
@@ -408,36 +407,6 @@ async function pageAgenda(view) {
   $('#ag-usd').onclick = (e) => { onlyUsd = !onlyUsd; store.set('agUsd', onlyUsd); e.currentTarget.setAttribute('aria-pressed', String(onlyUsd)); draw(); };
   $('#ag-high').onclick = (e) => { onlyHigh = !onlyHigh; store.set('agHigh', onlyHigh); e.currentTarget.setAttribute('aria-pressed', String(onlyHigh)); draw(); };
   draw();
-}
-
-// =====================================================================
-// DIARIO
-// =====================================================================
-const SESGO = (b) => ['Vendedor', 'Neutral', 'Comprador'][b + 1];
-async function pageJournal(view) {
-  view.innerHTML = cabeza('Diario', '<p id="j-read">Tus planes y cuándo aciertas.</p>')
-    + tramo(panel('j-st', 'Tu acierto', '', 'c12', undefined, 'Arriba, tus planes como operaciones: entrada cuando el precio la toca, stop en la invalidación (−1 R) y salida a +2 R, lo que llegue antes, en velas de 15 minutos. Si sigue abierta al cierre de la sesión, cuenta el precio final. Es la cifra que dice si ganas dinero. Abajo, el acierto de dirección: el día cierra a favor de tu sesgo más de 0,25 ATR, o dentro de ese margen si fuiste neutral. Se evalúa solo cada noche.'))
-    + tramo(panel('j-list', 'Planes', 'el plan se escribe en Hoy'));
-  const load = async () => {
-    let j;
-    try { j = await api('/api/m/journal'); } catch (e) { fail('j-list', e); return fail('j-st', e); }
-    if (!$('#j-read')) return;
-    const d = j.data, T = d.trades, rate = (l, r) => (r?.n ? ro(l, `${nf(r.pct, 0)} %`, r.n === 1 ? '1 plan' : `${r.n} planes`) : '');
-    $('#j-read').textContent = j.reading;
-    if (!d.rows.length) {
-      fill('j-st', '<p class="empty">Aún no hay planes que medir. Escribe el primero en Hoy antes de operar: por la noche se evalúa solo y aquí verás en qué aciertas.</p><div class="accion-fila"><a class="key go" href="/">Escribir el plan de hoy</a></div>');
-      return fill('j-list', '<p class="empty">Ninguno todavía.</p>');
-    }
-    fill('j-st', !d.all?.n && !T.judged ? '<p class="empty">Tienes planes sin evaluar todavía. Se miden solos esta noche, con las velas de la sesión.</p>' : `<div class="ros">${ro('R medio por operación', T.avgR == null ? '—' : sgn(T.avgR, 2, ' R'), T.entered ? `${T.entered} operaciones activadas` : 'ninguna activada todavía', dir(T.avgR))}${ro('R acumulado', sgn(T.totalR, 1, ' R'), '', dir(T.totalR))}${ro('Llegan a +1 R', T.hit1 == null ? '—' : `${nf(T.hit1, 0)} %`, 'de las activadas')}${ro('Sin activar', nf(T.judged - T.entered, 0), `de ${T.judged} planes con entrada`)}</div>
-      <h3 class="h3">Acierto de dirección</h3><div class="ros">${rate('Todos', d.all)}${rate('Últimos 20', d.last20)}${d.byBias.map((b) => rate(b.label, b)).join('')}${d.byWeekday.map((b) => rate(b.label, b)).join('')}</div>`);
-    fill('j-list', `<div class="scroll-x"><table class="tbl"><thead><tr><th>Fecha</th><th>Sesgo</th><th class="num">Entrada</th><th class="num">Invalidación</th><th>Nota</th><th class="num">R</th><th>Dirección</th></tr></thead><tbody>${d.rows.map((r) => `<tr><td>${dLabel(r.d)}</td><td class="${dir(r.bias)}">${SESGO(r.bias)}</td><td class="num">${r.entry == null ? '—' : nf(r.entry, 1)}</td><td class="num">${r.invalid == null ? '—' : nf(r.invalid, 1)}</td><td>${esc(r.note || r.levelsText || '')}</td><td class="num ${dir(r.trade?.r)}">${!r.trade ? '—' : r.trade.entered ? sgn(r.trade.r, 2) : '<span class="dim">no entró</span>'}</td><td style="white-space:nowrap">${r.hit == null ? '<span class="dim">Pendiente</span> ' : r.hit ? '<span class="up">Acertó</span> ' : '<span class="down">Falló</span> '}<button class="key sm" data-id="${r.id}" data-hit="1" type="button">Acertó</button> <button class="key sm" data-id="${r.id}" data-hit="0" type="button">Falló</button></td></tr>`).join('')}</tbody></table></div><p class="status" id="j-msg" role="status"></p>`);
-  };
-  $('#j-list').addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-hit]');
-    if (!b) return;
-    try { await post(`/api/journal/${b.dataset.id}`, { hit: +b.dataset.hit }); load(); } catch (err) { $('#j-msg').className = 'status caut'; $('#j-msg').textContent = `No se guardó: ${err.message}`; }
-  });
-  load();
 }
 
 // =====================================================================

@@ -29,7 +29,7 @@ Cada indicador lleva al lado su acierto medido con un backtest fuera de muestra 
 
 - Cloudflare Worker + D1, cron cada 15 min, front sin framework (HTML/CSS/JS), velas con lightweight-charts.
 - Solo datos gratuitos: Yahoo (con retraso en algunos mercados), gold-api, CFTC, FRED, SPDR, Forex Factory, RSS.
-- Páginas: Hoy, Oro (10 capítulos), Mercados, ficha de activo, Agenda, Diario, Método.
+- Páginas: Hoy, Oro (10 capítulos), Mercados, ficha de activo, Agenda, Cuenta, Método.
 - Escritura (plan, diario) solo tras Cloudflare Access.
 - Abierto: cuentas, pagos y página de presentación para la venta (aún no decidido cuándo).
 
